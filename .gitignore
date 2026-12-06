@@ -41,3 +41,6 @@ anhzalo/
 
 # Deploy zips (build tạm, không commit)
 mamvan-deploy-*.zip
+
+# Wrangler local state (miniflare D1/R2/tmp) — never commit
+.wrangler/
