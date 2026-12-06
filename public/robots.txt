@@ -2,5 +2,3 @@ User-agent: *
 Allow: /
 
 Sitemap: https://mamvan.pro.vn/sitemap.xml
-
-Agentmap: https://mamvan.pro.vn/.well-known/ard.json
