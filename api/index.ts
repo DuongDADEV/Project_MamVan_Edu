@@ -42,6 +42,15 @@ export function createApp(): express.Express {
   // Thư mục file tĩnh (video đã dời về VPS ở GĐ2: /files/videos/...).
   mountFiles(app);
 
+  // /api/health PHẢI mount TRƯỚC mọi router có requireAuth ở cấp router
+  // (adminUsers/attempts/content/... đều `router.use(requireAuth)`):
+  // Express chạy middleware của router ngay khi prefix /api khớp, kể cả
+  // khi không có route nào trong router đó khớp — nên health mà mount
+  // sau sẽ không bao giờ tới được khi thiếu token (live 06/12: health
+  // trả 401 UNAUTHORIZED thay vì 200). Health là endpoint public
+  // (không secret, không key) nên đứng đầu.
+  app.use('/api/health', healthRouter);
+
   // Router nhóm A/B — mỗi router tự gắn requireAuth (trừ authRouter
   // tự xử lý từng route: sign-in/refresh public, còn lại cần JWT).
   app.use('/api', authRouter);
@@ -64,7 +73,6 @@ export function createApp(): express.Express {
   app.use('/api/admin/ai-test', aiTestRouter);
   app.use('/api/admin/gemini-models', geminiModelsRouter);
   app.use('/api/admin/gemini-probe', geminiProbeRouter);
-  app.use('/api/health', healthRouter);
 
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'NOT_FOUND' });

@@ -51,7 +51,7 @@
     {
       "binding": "DB",
       "database_name": "mamvan",
-      "database_id": "__FILL_AFTER_D1_CREATE__"
+      "database_id": "2f22321a-d3ea-4bbd-8865-6b49901b0f06"
     }
   ],
 
@@ -62,7 +62,7 @@
     // ghi rõ "không phải secret"). Nguồn chính vẫn là ai_settings trong DB;
     // env chỉ là fallback. TODO: thay bằng id thật của account, hoặc bỏ
     // hẳn nếu nấc Workers AI chuyển sang Workers AI binding.
-    "CLOUDFLARE_ACCOUNT_ID": "__FILL_ACCOUNT_ID_IF_WORKERS_AI_REST_LEG_KEPT__"
+    "CLOUDFLARE_ACCOUNT_ID": "54f418db72da19994fff1f6c54230653"
   }
 
   // --- SECRETS (nhập bằng tay, KHÔNG commit giá trị) ---
