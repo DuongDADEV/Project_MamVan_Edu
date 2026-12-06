@@ -56838,6 +56838,10 @@ function filterStateInput(body) {
   for (const [key, col] of Object.entries(STATE_FIELD_MAP)) {
     if (body[key] === void 0) continue;
     const v = body[key];
+    if (col === "current_progress" && v === null) {
+      out[col] = null;
+      continue;
+    }
     if (col === "last_attendance_date" && v === "") {
       out[col] = null;
       continue;
@@ -58052,23 +58056,34 @@ attemptsRouter.get("/student-assignments", requireRole("student"), async (req, r
   const qCount = /* @__PURE__ */ new Map();
   for (const r of aqs) qCount.set(r.assignment_id, (qCount.get(r.assignment_id) || 0) + 1);
   const asgMap = new Map(asgs.map((a) => [a.id, a]));
-  res.json(
-    targets.filter((t) => asgMap.get(t.assignment_id)?.published_at).map((t) => {
-      const a = asgMap.get(t.assignment_id) || {};
-      return {
-        targetId: t.target_id,
-        assignmentId: t.assignment_id,
-        title: a.title || t.assignment_id,
-        dueAt: t.due_at || a.due_at,
-        isTimed: !!a.is_timed,
-        timeLimitMinutes: a.time_limit_minutes,
-        questionCount: qCount.get(t.assignment_id) || 0,
-        status: t.submission_status,
-        firstSubmittedAt: t.first_submitted_at,
-        attempts: atts.filter((x) => x.assignment_id === t.assignment_id)
-      };
-    })
-  );
+  const rows = targets.filter((t) => asgMap.get(t.assignment_id)?.published_at).map((t) => {
+    const a = asgMap.get(t.assignment_id) || {};
+    return {
+      targetId: t.target_id,
+      assignmentId: t.assignment_id,
+      title: a.title || t.assignment_id,
+      dueAt: t.due_at || a.due_at,
+      isTimed: !!a.is_timed,
+      timeLimitMinutes: a.time_limit_minutes,
+      questionCount: qCount.get(t.assignment_id) || 0,
+      status: t.submission_status,
+      firstSubmittedAt: t.first_submitted_at,
+      attempts: atts.filter((x) => x.assignment_id === t.assignment_id)
+    };
+  });
+  const merged = /* @__PURE__ */ new Map();
+  for (const r of rows) {
+    const oldRow = merged.get(r.assignmentId);
+    if (!oldRow) {
+      merged.set(r.assignmentId, r);
+      continue;
+    }
+    if (oldRow.status !== "SUBMITTED" && r.status === "SUBMITTED") oldRow.status = "SUBMITTED";
+    if (r.firstSubmittedAt && (!oldRow.firstSubmittedAt || r.firstSubmittedAt < oldRow.firstSubmittedAt)) {
+      oldRow.firstSubmittedAt = r.firstSubmittedAt;
+    }
+  }
+  res.json([...merged.values()]);
 });
 attemptsRouter.get("/student-attempts-with-answers", requireRole("student"), async (req, res) => {
   const caller = req.caller;
