@@ -26,19 +26,23 @@
     "nodejs_compat_populate_process_env"
   ],
 
-  // Workers Static Assets: frontend Vite build ra dist/ (4.6MB).
+  // Workers Static Assets: frontend Vite build ra dist/ (4.6MB + landing 9MB).
   // - binding ASSETS: worker tự fetch asset cho request ngoài /api, /files
   //   (xem api/worker.ts). Platform cũng phục vụ asset trực tiếp khi
   //   request không khớp run_worker_first.
   // - not_found_handling single-page-application: SPA fallback về
   //   index.html (thay rewrites "/(.*)" -> /index.html của vercel.json).
-  // - run_worker_first: chỉ /api/* và /files/* mới chạy qua Worker
-  //   (Express); request asset đi thẳng, nhanh hơn và rẻ hơn.
+  // - run_worker_first: /api/* và /files/* chạy qua Worker (Express);
+  //   "/" + "/app" + "/app/*" cũng chạy qua Worker để worker rẽ nhánh:
+  //   "/" -> landing.html, "/app*" -> SPA index.html (xem api/worker.ts);
+  //   "/admin" + "/teacher" chạy qua Worker để redirect 302 về /app/*.
+  //   Mọi asset còn lại (/assets/*, /landing.html, /landing.js, logo...)
+  //   đi thẳng qua platform, không qua Worker.
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/files/*"]
+    "run_worker_first": ["/", "/app", "/app/*", "/admin", "/teacher", "/api/*", "/files/*"]
   },
 
   // D1 — DB chính, thay MySQL (api/_lib/mysql.ts đã viết lại sang D1
@@ -95,11 +99,11 @@
   //     adapter R2 (binding FILES ở trên), xem api/_lib/r2files.ts.
   //
   // --- DOMAIN ---
-  // workers.dev mặc định: https://mamvan.<account-subdomain>.workers.dev
-  // (subdomain account theo task là vut08905 — xác nhận lại sau deploy đầu).
-  // Custom domain mamvan.pro.vn CHƯA gắn: khi DNS sẵn sàng thì gắn qua
-  // dashboard (Workers & Pages -> mamvan -> Settings -> Domains) hoặc thêm
-  // "routes" ở đây. KHÔNG thêm routes placeholder khi zone chưa xác nhận.
+  // workers.dev mặc định: https://mamvan.vut08905.workers.dev
+  // Custom domain mamvan.pro.vn ĐÃ gắn 06/12/2026 qua Workers Routes
+  // (POST /zones/{id}/workers/routes: mamvan.pro.vn/* + www.mamvan.pro.vn/*
+  // -> script mamvan; API custom-domains trả 405 với token hiện tại).
+  // Lưu ý: CSP trong api/worker.ts đã liệt kê cả 2 origin.
   //
   // --- FILE CŨ KHÔNG CÒN TRONG ĐƯỜNG DEPLOY (giữ file, chỉ ghi chú) ---
   //   vercel.json        -> header/CSP/rewrites Vercel-only; CSP đã chuyển

@@ -94,8 +94,8 @@ interface WorkerEnv {
 //     wss://mktrtiqawvhettiwcels.supabase.co (Supabase đã bỏ, runtime
 //     không còn gọi Supabase).
 //   - THÊM: origin Cloudflare của app — workers.dev (xem ghi chú
-//     WORKERS_DEV_ORIGIN) + mamvan.pro.vn (custom domain, CHƯA gắn —
-//     placeholder cho tới khi domain được trỏ về Worker này).
+//     WORKERS_DEV_ORIGIN) + mamvan.pro.vn (custom domain, ĐÃ gắn 06/12/2026
+//     qua Workers Routes).
 //   - GIỮ: generativelanguage.googleapis.com, commondatastorage.googleapis.com,
 //     r.jina.ai, noembed.com (trình duyệt vẫn có thể gọi trực tiếp).
 //   - 'self' đã bao phủ /api same-origin (frontend gọi API tương đối).
@@ -105,13 +105,9 @@ interface WorkerEnv {
 // (API dùng Bearer JWT).
 // ---------------------------------------------------------------------------
 
-// TODO(domain): xác nhận lại sau lần deploy đầu — workers.dev subdomain
-// là subdomain cấp account (task ghi vut08905); worker tên "mamvan" nên
-// origin dự kiến là https://mamvan.vut08905.workers.dev. Nếu subdomain
-// account khác, sửa 1 chỗ này + wrangler.jsonc.
+// workers.dev subdomain đã xác nhận: mamvan.vut08905.workers.dev.
 const WORKERS_DEV_ORIGIN = 'https://mamvan.vut08905.workers.dev';
-// TODO(domain): custom domain mamvan.pro.vn chưa trỏ về Worker này —
-// placeholder trong CSP cho tới khi domain được gắn (routes / dashboard).
+// Custom domain mamvan.pro.vn đã gắn 06/12/2026 (Workers Routes).
 const CUSTOM_ORIGIN = 'https://mamvan.pro.vn';
 
 const CSP = [
@@ -149,6 +145,25 @@ function withSecurityHeaders(res: Response): Response {
   });
 }
 
+/**
+ * Lấy 1 asset qua binding ASSETS, đi theo redirect nội bộ của máy chủ
+ * asset (clean-URL: yêu cầu '/landing.html' thì máy chủ trả 307 về
+ * '/landing', '/index.html' thì 307 về '/'). Redirect chỉ xử lý trong
+ * worker — trình duyệt vẫn thấy URL gốc (/ và /app) không đổi.
+ * Trả về response cuối (thường 200) hoặc response gốc nếu hết 5 lần.
+ */
+async function fetchAsset(env: WorkerEnv, request: Request, path: string): Promise<Response> {
+  let url = new URL(path, request.url);
+  let res = await env.ASSETS.fetch(new Request(url, request));
+  for (let i = 0; i < 5 && res.status >= 300 && res.status < 400; i++) {
+    const loc = res.headers.get('Location');
+    if (!loc) break;
+    url = new URL(loc, url);
+    res = await env.ASSETS.fetch(new Request(url, request));
+  }
+  return res;
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
@@ -173,6 +188,26 @@ export default {
     // not_found_handling "single-page-application": path không khớp file
     // nào sẽ trả index.html (SPA fallback, thay rewrites "/(.*)" của
     // vercel.json).
+    //
+    // ĐIỀU HƯỚNG TRANG CHỦ / APP (06/12/2026 — xem public/landing.html):
+    //   /            -> landing page (dist/landing.html, file tĩnh)
+    //   /app, /app/* -> SPA (dist/index.html; App.tsx đọc route logic
+    //                    sau tiền tố /app: /app/admin, /app/teacher)
+    //   /admin, /teacher (link cũ) -> redirect 302 về /app/admin, /app/teacher
+    // Các file tĩnh khác (/assets/*, /landing.html, /landing.js, logo...)
+    // đi thẳng qua ASSETS bên dưới.
+    if (path === '/') {
+      const res = await fetchAsset(env, request, '/landing.html');
+      return withSecurityHeaders(res);
+    }
+    if (path === '/app' || path.startsWith('/app/')) {
+      const res = await fetchAsset(env, request, '/index.html');
+      return withSecurityHeaders(res);
+    }
+    if (path === '/admin' || path === '/teacher') {
+      const dest = new URL(`/app${path}`, request.url);
+      return withSecurityHeaders(Response.redirect(dest, 302));
+    }
     if (env.ASSETS) {
       const res = await env.ASSETS.fetch(request);
       return withSecurityHeaders(res);

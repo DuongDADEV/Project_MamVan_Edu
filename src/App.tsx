@@ -122,6 +122,26 @@ function buildEmptyStudentState(studentId: string): StudentState {
   return { ...st, profile: { ...st.profile, grade } };
 }
 
+// SPA chạy ở /app (trang chủ landing ở / — xem public/landing.html +
+// api/worker.ts). Mọi route logic trong app vẫn dùng '/','/admin','/teacher';
+// APP_BASE chỉ là tiền tố URL thật trên trình duyệt.
+const APP_BASE = '/app';
+
+/** Đọc route logic ('/','/admin','/teacher') từ URL thật.
+ *  Chấp nhận cả URL mới (/app, /app/admin) lẫn URL cũ (/admin, /teacher)
+ *  và hash (#/admin) để link cũ/bookmark cũ vẫn vào đúng màn hình. */
+function parseAppPath(): string {
+  if (typeof window === 'undefined') return '/';
+  const p = window.location.pathname;
+  const h = window.location.hash;
+  const logical = p === APP_BASE || p.startsWith(APP_BASE + '/')
+    ? p.slice(APP_BASE.length) || '/'
+    : p;
+  if (logical === '/admin' || h === '#/admin' || h === '#admin') return '/admin';
+  if (logical === '/teacher' || h === '#/teacher' || h === '#teacher') return '/teacher';
+  return '/';
+}
+
 export default function App() {
   // 1. Quản lý Phiên đăng nhập (Session) - Hỗ trợ student, teacher, admin
   const [currentSession, setCurrentSession] = useState<AuthSession | null>(() => {
@@ -176,21 +196,13 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 1b. Quản lý Route URL (/admin, /teacher hoặc /)
-  const [currentPath, setCurrentPath] = useState<string>(() => {
-    if (typeof window !== 'undefined') {
-      const p = window.location.pathname;
-      const h = window.location.hash;
-      if (p === '/admin' || h === '#/admin' || h === '#admin') return '/admin';
-      if (p === '/teacher' || h === '#/teacher' || h === '#teacher') return '/teacher';
-    }
-    return '/';
-  });
+  // 1b. Quản lý Route URL (/app, /app/admin, /app/teacher — xem APP_BASE)
+  const [currentPath, setCurrentPath] = useState<string>(() => parseAppPath());
 
   const navigateTo = useCallback((path: string, replace = false) => {
     setCurrentPath(path);
     if (typeof window !== 'undefined') {
-      const target = path === '/admin' ? '/admin' : path === '/teacher' ? '/teacher' : '/';
+      const target = APP_BASE + (path === '/' ? '' : path);
       if (window.location.pathname !== target) {
         // replace: dùng cho điều hướng ép buộc của Route Guard để nút Back
         // không kẹt trong vòng lặp pushState (vào /teacher -> bị đẩy về / -> Back lại vào /teacher)
@@ -203,15 +215,7 @@ export default function App() {
   // Lắng nghe popstate (nút Back/Forward của trình duyệt)
   useEffect(() => {
     const handlePopState = () => {
-      const p = window.location.pathname;
-      const h = window.location.hash;
-      if (p === '/admin' || h === '#/admin' || h === '#admin') {
-        setCurrentPath('/admin');
-      } else if (p === '/teacher' || h === '#/teacher' || h === '#teacher') {
-        setCurrentPath('/teacher');
-      } else {
-        setCurrentPath('/');
-      }
+      setCurrentPath(parseAppPath());
     };
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);

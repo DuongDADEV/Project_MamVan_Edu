@@ -43,7 +43,8 @@ export class ErrorBoundary extends Component<Props, State> {
     } catch (e) {
       console.warn('Lỗi khi xóa dữ liệu:', e);
     }
-    window.location.href = window.location.origin;
+    // App chạy ở /app (landing ở /) nên quay về /app, không về landing.
+    window.location.href = window.location.origin + '/app';
   };
 
   private handleReload = () => {
