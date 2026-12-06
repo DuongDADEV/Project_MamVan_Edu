@@ -76,7 +76,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess }) => {
 
         {/* LOGO THƯƠNG HIỆU MẦM VĂN ĐẦY ĐỦ */}
         <div className="text-center mb-6 relative z-10 flex flex-col items-center">
-          <BrandFullLogo widthClass="w-[180px] sm:w-[220px] md:w-[240px]" />
+          <BrandFullLogo widthClass="w-[280px] sm:w-[340px] md:w-[400px]" />
           <p className="text-xs sm:text-sm font-medium text-[#367345] mt-1">
             Nuôi dưỡng tình yêu văn học – Lớp 7
           </p>
