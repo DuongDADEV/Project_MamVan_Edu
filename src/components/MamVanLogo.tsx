@@ -152,11 +152,9 @@ export interface BrandLogoIconProps {
 }
 
 /**
- * Biểu tượng logo cắt từ ảnh logo chính thức bằng CSS:
- * - Nền kem #FAF5EB
- * - background-size: 156%
- * - background-position: 50% 21%
- * - Cắt chuẩn phần quyển sách mở + mầm cây lá ngòi bút máy, không lộ chữ bên dưới
+ * Biểu tượng logo mới (chữ M lá, ảnh vuông):
+ * - Dùng thẳng ảnh biểu tượng LOGO_SYMBOL_URL, background-size cover, căn giữa.
+ * - Nền kem #FAF5EB (trùng nền ảnh logo).
  */
 export const BrandLogoIcon: React.FC<BrandLogoIconProps> = ({
   size = 'md',
@@ -169,9 +167,9 @@ export const BrandLogoIcon: React.FC<BrandLogoIconProps> = ({
   };
 
   const styleObj: React.CSSProperties = {
-    backgroundImage: `url(${LOGO_OFFICIAL_URL})`,
-    backgroundSize: '156%',
-    backgroundPosition: '50% 20.5%',
+    backgroundImage: `url(${LOGO_SYMBOL_URL})`,
+    backgroundSize: 'cover',
+    backgroundPosition: 'center',
     backgroundRepeat: 'no-repeat',
     backgroundColor: '#FAF5EB',
   };

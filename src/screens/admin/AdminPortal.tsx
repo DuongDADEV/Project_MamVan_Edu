@@ -27,7 +27,7 @@ import {
   HelpCircle,
   ChevronDown,
 } from 'lucide-react';
-import { BrandWordmark } from '../../components/MamVanLogo.tsx';
+import { BrandHeaderLockup } from '../../components/MamVanLogo.tsx';
 import { AdminAiSettings } from '../../components/admin/AdminAiSettings.tsx';
 import {
   teacherService,
@@ -177,7 +177,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       <header className="h-16 bg-[#FFFDF8] border-b border-[#E6DCC8] px-4 sm:px-8 flex items-center justify-between gap-4 sticky top-0 z-30 shadow-xs">
         {/* Brand & Badge */}
         <div className="flex items-center gap-3">
-          <BrandWordmark size="xs" showSlogan={false} />
+          <BrandHeaderLockup size="sm" showSlogan={false} />
           <div className="h-5 w-px bg-[#E6DCC8]" />
           <span className="flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-[#8B5CF6]/10 text-[#7C3AED] border border-[#8B5CF6]/25">
             <Shield className="w-3.5 h-3.5" />

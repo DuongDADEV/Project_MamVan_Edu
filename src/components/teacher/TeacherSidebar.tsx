@@ -14,7 +14,7 @@ import {
   Sparkles,
   HelpCircle,
 } from 'lucide-react';
-import { BrandWordmark } from '../MamVanLogo.tsx';
+import { BrandHeaderLockup, BrandLogoIcon } from '../MamVanLogo.tsx';
 
 export type TeacherNavTab =
   | 'overview'
@@ -104,7 +104,7 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
           {!isCollapsed ? (
             <div className="flex flex-col">
               <div className="flex items-center gap-1.5">
-                <BrandWordmark size="xs" showSlogan={false} />
+                <BrandHeaderLockup size="sm" showSlogan={false} />
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-[#E2704A]/10 text-[#E2704A] border border-[#E2704A]/20">
                   Giáo viên
                 </span>
@@ -114,9 +114,7 @@ export const TeacherSidebar: React.FC<TeacherSidebarProps> = ({
               </p>
             </div>
           ) : (
-            <div className="mx-auto w-9 h-9 rounded-xl bg-[#2F3E6B]/10 text-[#2F3E6B] flex items-center justify-center font-bold text-sm">
-              MV
-            </div>
+            <BrandLogoIcon size={36} className="mx-auto" />
           )}
 
           <button
