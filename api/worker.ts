@@ -112,12 +112,12 @@ const CUSTOM_ORIGIN = 'https://mamvan.pro.vn';
 
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src 'self' data: https://fonts.gstatic.com",
+  "script-src 'self' https://static.cloudflareinsights.com",
+  "style-src 'self' 'unsafe-inline'",
+  "font-src 'self' data:",
   "img-src 'self' data: blob: https:",
   "media-src 'self' data: blob: https:",
-  `connect-src 'self' ${WORKERS_DEV_ORIGIN} ${CUSTOM_ORIGIN} https://generativelanguage.googleapis.com https://commondatastorage.googleapis.com https://r.jina.ai https://noembed.com`,
+  `connect-src 'self' ${WORKERS_DEV_ORIGIN} ${CUSTOM_ORIGIN} https://static.cloudflareinsights.com https://generativelanguage.googleapis.com https://commondatastorage.googleapis.com https://r.jina.ai https://noembed.com`,
   "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com",
   "object-src 'none'",
   "base-uri 'self'",

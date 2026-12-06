@@ -1,0 +1,18 @@
+# Cache dài cho asset tĩnh bất biến (tên file cố định, đổi nội dung = đổi tên).
+# HTML giữ max-age=0 (máy chủ asset/Worker mặc định) để luôn nhận bản mới.
+/landing-media/*
+  Cache-Control: public, max-age=31536000, immutable
+/fonts/*
+  Cache-Control: public, max-age=31536000, immutable
+/logo-mam-van.png
+  Cache-Control: public, max-age=31536000, immutable
+/logo-mam-van-symbol.png
+  Cache-Control: public, max-age=31536000, immutable
+/apple-touch-icon.png
+  Cache-Control: public, max-age=31536000, immutable
+/favicon.png
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/landing.js
+  Cache-Control: public, max-age=31536000, immutable
