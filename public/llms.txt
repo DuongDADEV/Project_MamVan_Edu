@@ -1,0 +1,33 @@
+# Mầm Văn
+
+Mầm Văn là nền tảng dạy và học Ngữ văn lớp 7 cho giáo viên và học sinh Việt Nam. Giáo viên soạn bài, giao bài và chấm văn nhanh hơn với AI gợi ý chấm theo rubric; học sinh học qua video, luyện tập và nuôi cây tri thức lớn dần mỗi ngày.
+
+- Trang chủ: [Mầm Văn](https://mamvan.pro.vn/)
+- Vào ứng dụng (đăng nhập): [Mầm Văn — Ứng dụng](https://mamvan.pro.vn/app)
+- Sơ đồ trang web: [Sitemap](https://mamvan.pro.vn/sitemap.xml)
+- Đăng ký dùng thử 14 ngày miễn phí: [Đăng ký dùng thử](https://mamvan.pro.vn/#dang-ky)
+
+## Dành cho giáo viên
+
+- Đưa tài liệu nguồn (giáo án, bài giảng, đề cương) vào AI Studio để AI soạn tóm tắt video, lý thuyết và bộ câu hỏi; giáo viên chỉ duyệt và chỉnh sửa trước khi xuất bản.
+- AI gợi ý điểm theo từng tiêu chí trong rubric và viết nhận xét nháp; điểm chính thức luôn do giáo viên quyết định.
+- Phân tích năng lực từng học sinh theo 4 mức: Nhận biết, Thông hiểu, Phân tích, Vận dụng.
+- Dữ liệu lớp, học sinh, câu hỏi và bài chấm được tách riêng theo từng tài khoản giáo viên.
+- Học sinh không tự đăng ký: giáo viên nhập danh sách lớp bằng Excel, hệ thống tạo tài khoản và in phiếu tài khoản phát cho từng em.
+
+## Dành cho học sinh
+
+- Học Ngữ văn lớp 7 qua video, lý thuyết và bài luyện tập; làm bài tập và xem đáp án sau khi hoàn thành.
+- Chạy trên trình duyệt điện thoại và máy tính, không cần cài đặt.
+
+## Gói và giá
+
+- Dùng thử: 14 ngày, 0đ, không cần thẻ.
+- Giáo viên Pro: 990.000đ/năm (hoặc 99.000đ/tháng), tối đa 3 lớp và 120 học sinh.
+- Tổ chuyên môn: 2.490.000đ/năm, cho tổ Ngữ văn cùng trường.
+- Hết thời gian dùng thử, dữ liệu lớp, bài làm và điểm số vẫn được giữ nguyên; tài khoản chỉ tạm dừng truy cập nếu chưa gia hạn.
+
+## Câu hỏi thường gặp
+
+- Xem mục Hỏi đáp trên [trang chủ](https://mamvan.pro.vn/#faq): có phải soạn lại bài giảng không, AI có thay giáo viên cho điểm không, dữ liệu lớp có bị lẫn không, học sinh dùng điện thoại được không, dạy nhiều hơn 3 lớp thì sao.
+- Tài khoản giáo viên được mở riêng sau buổi tư vấn 1–1; liên hệ Zalo 0943338398.
