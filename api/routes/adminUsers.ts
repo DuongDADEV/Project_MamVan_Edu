@@ -236,9 +236,33 @@ adminUsersRouter.post('/admin/users', async (req: Request, res: Response) => {
               [profileId, JSON.stringify({ topic_1: 0, topic_2: 0, topic_3: 0, topic_4: 0 })]
             );
           }
-          const table = role === 'teacher' ? 'teachers' : 'students';
-          const rows = await db.query<any>(`SELECT * FROM \`${table}\` WHERE \`id\` = ? LIMIT 1`, [profileId]);
-          return rows[0];
+          // D1: INSERT trong tx chỉ chạy ở cuối (batch) nên SELECT lại
+          // trong cùng tx sẽ trả undefined — dựng hàng từ dữ liệu đã biết.
+          if (role === 'teacher') {
+            return {
+              id: profileId,
+              auth_user_id: authUserId,
+              username,
+              name: String(body.name).trim(),
+              role: 'teacher',
+              email: body.email ? String(body.email) : null,
+              phone: body.phone ? String(body.phone) : null,
+              school: body.school ? String(body.school) : null,
+              subject: body.subject ? String(body.subject) : null,
+              status: body.status ? String(body.status) : 'active',
+              trial_expires_at: trialExpiresAt,
+            };
+          }
+          return {
+            id: profileId,
+            auth_user_id: authUserId,
+            username,
+            name: String(body.name).trim(),
+            class_id: String(body.class_id),
+            student_code: body.student_code ? String(body.student_code) : null,
+            dob: body.dob || null,
+            status: 'active',
+          };
         });
         // Két mật khẩu xem được cho học sinh (best-effort, sau transaction).
         if (role === 'student') {
@@ -376,11 +400,13 @@ adminUsersRouter.post('/admin/users', async (req: Request, res: Response) => {
             await db.execute('UPDATE `users` SET `email` = ? WHERE `id` = ?', [newEmail, String(stu.auth_user_id)]);
           }
           await db.execute(
-            'UPDATE `students` SET `username` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?',
+            'UPDATE `students` SET `username` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?',
             [newUsername, profileId]
           );
-          const r = await db.query<any>('SELECT * FROM `students` WHERE `id` = ? LIMIT 1', [profileId]);
-          return r[0];
+          // D1: UPDATE trong tx chỉ chạy ở cuối (batch) nên SELECT lại
+          // trong cùng tx sẽ trả hàng CŨ (username cũ) — dựng hàng mới
+          // từ dữ liệu đã biết.
+          return { ...stu, username: newUsername, updated_at: toMysqlDatetime(new Date()) };
         });
         if (!updated) {
           return httpErr(res, 400, 'RENAME_FAILED');

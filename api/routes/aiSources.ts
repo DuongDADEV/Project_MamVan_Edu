@@ -114,8 +114,8 @@ aiSourcesRouter.post(
     await execute(
       'INSERT INTO `ai_sources` (`id`, `teacher_id`, `topic_id`, `title`, `type`, `content`, `file_name`, `word_count`, `is_enabled`) ' +
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
-        'ON DUPLICATE KEY UPDATE `title` = VALUES(`title`), `type` = VALUES(`type`), `content` = VALUES(`content`), ' +
-        '`file_name` = VALUES(`file_name`), `word_count` = VALUES(`word_count`), `is_enabled` = VALUES(`is_enabled`)',
+        'ON CONFLICT(`id`) DO UPDATE SET `title` = excluded.`title`, `type` = excluded.`type`, `content` = excluded.`content`, ' +
+        '`file_name` = excluded.`file_name`, `word_count` = excluded.`word_count`, `is_enabled` = excluded.`is_enabled`',
       [id, teacherId, topicId, title, type, content, fileName, wordCount, isEnabled]
     );
     res.json({ ok: true, id });

@@ -48,9 +48,13 @@ import {
  *   gift:deduct:<requestId> / gift:refund:<requestId> (tách 2 chiều:
  *     nếu trừ và hoàn dùng chung 1 key thì hoàn sẽ bị chặn vì trùng
  *     key với lần trừ — bắt buộc tách hậu tố).
- * Kiểm tra key + ghi log + cộng điểm chạy trong CÙNG transaction,
- * trên dòng student_states đã SELECT ... FOR UPDATE, nên 2 request
- * song song không thể cộng trùng.
+ * Kiểm tra key + ghi log + cộng điểm chạy trong CÙNG transaction
+ * (bản D1: 1 batch nguyên tử — xem api/_lib/mysql.ts). LƯU Ý D1
+ * (2026-12-06): SQLite/D1 KHÔNG có SELECT ... FOR UPDATE nên
+ * không còn khóa dòng — 2 request song song cùng key có thể cùng
+ * đọc state cũ rồi cùng cộng (double-award). Idempotency key vẫn
+ * chặn retry tuần tự và mọi lần gọi sau (đã có key thì awarded 0),
+ * chỉ không còn chặn tuyệt đối trường hợp đua đúng cùng lúc.
  *
  * xp_logs PHÍA SERVER KHÔNG CẮT 50 như client (client slice(0, 50)
  * để hiển thị): cắt log sẽ xóa key cũ và mở lại cửa cộng trùng cho
@@ -64,9 +68,10 @@ import {
  *
  * CỘNG ĐIỂM: total_xp luôn tăng bằng UPDATE ... SET total_xp =
  * total_xp + ? (không đọc-sửa-ghi). xp_logs là JSON nên bắt buộc
- * đọc-sửa-ghi, nhưng an toàn vì dòng đã bị khóa FOR UPDATE trong
- * cùng transaction. xp_today/xp_week được reset (về 0) khi sang
- * ngày/tuần mới TRƯỚC khi cộng, theo cùng luật rollover của client
+ * đọc-sửa-ghi — bản MySQL an toàn nhờ dòng đã bị khóa FOR UPDATE
+ * trong cùng transaction; bản D1 không có khóa dòng nên đọc-sửa-ghi
+ * này có thể đua khi 2 request song song (xem IDEMPOTENCY trên).
+ * xp_today/xp_week được reset (về 0) khi sang ngày/tuần mới TRƯỚC khi cộng, theo cùng luật rollover của client
  * (rolloverStudentState): mốc là ngày VN của entry xp_logs mới nhất
  * (fallback last_attendance_date khi chưa có log nào).
  */
@@ -79,6 +84,14 @@ export interface XpTotals {
 
 export interface AwardResult extends XpTotals {
   awarded: number;
+  /**
+   * Số ngày điểm danh trong tuần SAU lần cộng này — chỉ có khi
+   * award điểm danh (attendanceDateStr). Route check-in dùng nó
+   * thay cho việc SELECT lại student_states trong cùng transaction:
+   * trên D1, write trong tx chỉ chạy ở cuối (batch) nên SELECT lại
+   * sẽ đọc số ngày CŨ, làm huy hiệu streak trễ 1 ngày.
+   */
+  attendanceDaysThisWeek?: number;
 }
 
 /** XP điểm danh fallback = XP_CONFIG.ATTENDANCE_DAILY_XP trong src/config.ts. */
@@ -125,18 +138,45 @@ interface StateRow {
 }
 
 async function ensureStateRow(tx: Db, studentId: string): Promise<void> {
-  await tx.execute('INSERT IGNORE INTO student_states (student_id) VALUES (?)', [studentId]);
+  await tx.execute('INSERT OR IGNORE INTO student_states (student_id) VALUES (?)', [studentId]);
+  // D1: INSERT trên tx chỉ xếp hàng (chạy ở cuối, lúc batch) nên
+  // lockStateRow gọi ngay sau sẽ KHÔNG thấy dòng vừa ensure — ghi
+  // nhớ để nó tổng hợp dòng 0 thay vì throw STUDENT_STATE_NOT_FOUND.
+  const ensured = ((tx as any)[ENSURED_ROWS] ??= new Set<string>());
+  ensured.add(studentId);
 }
 
+// Tx-local: student_id đã ensure trong transaction này (xem ensureStateRow).
+const ENSURED_ROWS = '__mamvanXpEnsuredRows';
+
 async function lockStateRow(tx: Db, studentId: string): Promise<StateRow> {
+  // D1/SQLite không có SELECT ... FOR UPDATE (đã bỏ 2026-12-06 khi
+  // chuyển sang D1 — xem IDEMPOTENCY ở đầu file).
   const rows = await tx.query<StateRow[]>(
     `SELECT total_xp, xp_today, xp_week, last_attendance_date,
             attendance_days_this_week, attendance_history, xp_logs
-       FROM student_states WHERE student_id = ? FOR UPDATE`,
+       FROM student_states WHERE student_id = ?`,
     [studentId]
   );
   const row = rows[0];
-  if (!row) throw new Error('STUDENT_STATE_NOT_FOUND');
+  if (!row) {
+    // Dòng vừa được ensure trong cùng tx nhưng chưa commit (batch
+    // chạy cuối) → tổng hợp dòng 0; các UPDATE sau trong batch sẽ
+    // ghi lên dòng INSERT OR IGNORE đã xếp hàng trước đó.
+    const ensured = (tx as any)[ENSURED_ROWS] as Set<string> | undefined;
+    if (ensured?.has(studentId)) {
+      return {
+        total_xp: 0,
+        xp_today: 0,
+        xp_week: 0,
+        last_attendance_date: null,
+        attendance_days_this_week: 0,
+        attendance_history: '[]',
+        xp_logs: '[]',
+      };
+    }
+    throw new Error('STUDENT_STATE_NOT_FOUND');
+  }
   return row;
 }
 
@@ -188,6 +228,9 @@ async function awardOnce(tx: Db, studentId: string, input: AwardInput): Promise<
       totalXp: row.total_xp ?? 0,
       xpToday: row.xp_today ?? 0,
       xpWeek: row.xp_week ?? 0,
+      ...(input.attendanceDateStr
+        ? { attendanceDaysThisWeek: row.attendance_days_this_week ?? 0 }
+        : {}),
     };
   }
 
@@ -195,7 +238,16 @@ async function awardOnce(tx: Db, studentId: string, input: AwardInput): Promise<
   // sai thứ tự tham số) thành 0 thay vì NaN làm hỏng UPDATE.
   const amountNum = Number(input.amount);
   const amount = Number.isFinite(amountNum) ? Math.max(0, Math.floor(amountNum)) : 0;
-  if (amount <= 0) return { awarded: 0, totalXp: row.total_xp ?? 0, xpToday: row.xp_today ?? 0, xpWeek: row.xp_week ?? 0 };
+  if (amount <= 0)
+    return {
+      awarded: 0,
+      totalXp: row.total_xp ?? 0,
+      xpToday: row.xp_today ?? 0,
+      xpWeek: row.xp_week ?? 0,
+      ...(input.attendanceDateStr
+        ? { attendanceDaysThisWeek: row.attendance_days_this_week ?? 0 }
+        : {}),
+    };
 
   // Rollover ngày/tuần: mốc = ngày VN của lần cộng gần nhất (fallback
   // last_attendance_date cho state legacy chưa có log server nào).
@@ -234,6 +286,9 @@ async function awardOnce(tx: Db, studentId: string, input: AwardInput): Promise<
     totalXp: (row.total_xp ?? 0) + amount,
     xpToday: (resetDay ? 0 : row.xp_today ?? 0) + amount,
     xpWeek: (resetWeek ? 0 : row.xp_week ?? 0) + amount,
+    ...(input.attendanceDateStr
+      ? { attendanceDaysThisWeek: (resetWeek ? 0 : row.attendance_days_this_week ?? 0) + 1 }
+      : {}),
   };
 }
 

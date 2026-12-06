@@ -273,7 +273,11 @@ async function callOpenAiLeg(
     Authorization: `Bearer ${apiKey}`,
   };
   if (leg === 'openrouter') {
-    headers['HTTP-Referer'] = 'https://mamvan.vercel.app';
+    // Canonical origin của app trên Cloudflare (custom domain mamvan.pro.vn
+    // chưa gắn — xem api/worker.ts; header này chỉ để OpenRouter nhận diện
+    // app, không cần DNS trỏ thật). Trước đây là mamvan.vercel.app (Vercel
+    // đã bỏ, không còn trong đường deploy).
+    headers['HTTP-Referer'] = 'https://mamvan.pro.vn';
     headers['X-Title'] = 'Mam Van';
   }
   const { ok, status, json } = await fetchJson(

@@ -14,7 +14,8 @@ const port = Number(process.env.PORT || 3000);
 const app = createApp();
 
 app.use(express.static(distDir, { index: 'index.html' }));
-app.get('*', (_req, res) => {
+// Express 5 (path-to-regexp v8): wildcard '*' -> '/*splat'.
+app.get('/*splat', (_req, res) => {
   res.sendFile(path.join(distDir, 'index.html'));
 });
 

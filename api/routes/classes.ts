@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
-import { query, execute } from '../_lib/mysql';
+import { query, execute, toMySQLDatetime } from '../_lib/mysql';
 import { requireAuth, httpErr } from '../_lib/auth';
 import { isSentinelId } from '../_lib/scope';
 
@@ -56,10 +56,13 @@ function toClassItem(row: any, studentCount: number, active7DaysCount: number): 
 
 /** Đếm học sinh + số học sinh active 7 ngày cho 1 lớp (theo code gốc). */
 async function classCounts(classId: string): Promise<{ studentCount: number; active7DaysCount: number }> {
+  // D1: ngưỡng 7 ngày tính bằng JS rồi truyền làm param (tránh nhét
+  // datetime('now', '-7 days') vào chuỗi SQL đơn gây lỗi quote).
+  const weekAgo = toMySQLDatetime(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000));
   const rows = await query<any>(
-    'SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN `last_active_at` >= UTC_TIMESTAMP() - INTERVAL 7 DAY THEN 1 ELSE 0 END), 0) AS a ' +
+    'SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN `last_active_at` >= ? THEN 1 ELSE 0 END), 0) AS a ' +
       'FROM `students` WHERE `class_id` = ?',
-    [classId]
+    [weekAgo, classId]
   );
   return {
     studentCount: Number(rows[0]?.n || 0),
@@ -191,7 +194,7 @@ classesRouter.patch('/classes/:id', async (req: Request, res: Response) => {
     const body: any = req.body || {};
     // Giữ nguyên các trường updateClass gốc: name, grade, schoolYear,
     // description, status. teacher_id không cho đổi qua endpoint này.
-    const sets: string[] = ['`updated_at` = UTC_TIMESTAMP()'];
+    const sets: string[] = ['`updated_at` = CURRENT_TIMESTAMP'];
     const params: any[] = [];
     if (body.name !== undefined) {
       sets.push('`name` = ?');
@@ -257,7 +260,7 @@ classesRouter.post('/classes/:id/archive', async (req: Request, res: Response) =
     const row = await loadOwnedClass(req, res, id);
     if (!row) return;
     // archiveClass gốc = updateClass({ status: 'archived' }) — đã xác nhận.
-    await execute('UPDATE `classes` SET `status` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?', ['archived', id]);
+    await execute('UPDATE `classes` SET `status` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?', ['archived', id]);
     const fresh = await query<any>('SELECT * FROM `classes` WHERE `id` = ? LIMIT 1', [id]);
     const counts = await classCounts(id);
     return res.status(200).json(toClassItem(fresh[0], counts.studentCount, counts.active7DaysCount));

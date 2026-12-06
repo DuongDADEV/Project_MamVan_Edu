@@ -1,0 +1,102 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Worker Mầm Văn: 1 Worker phục vụ cả frontend (Static Assets dist/)
+  // lẫn API Express (entry api/worker.ts). Deploy: `npm run build`
+  // (vite build -> dist/) rồi `npx wrangler deploy`.
+  // KHÔNG chạy `wrangler login` / deploy / tạo D1 trong bước chuẩn bị này.
+  "name": "mamvan",
+  "main": "api/worker.ts",
+
+  // Ngày hiện tại 2026-12-06. Tối thiểu để chạy Express qua node:http là
+  // sau 2025-08-15 (docs: node:http server cần compatibility_date later
+  // than 08-15-2025); process.env auto-populate cần >= 2025-04-01.
+  // Nguồn: https://blog.cloudflare.com/bringing-node-js-http-servers-to-cloudflare-workers
+  // và https://developers.cloudflare.com/workers/tutorials/deploy-an-express-app/
+  "compatibility_date": "2026-12-06",
+  // Thử nghiệm 2026-12-06: để trống để compatibility_date 2026-12-06
+  // tự bật nodejs_compat + nodejs_compat_v2 theo mặc định (docs:
+  // từ 2026-08-04 cả hai đều bật mặc định). Liệt kê cờ tường minh
+  // (chỉ v1 hoặc chỉ v2) đều làm iconv-lite crash lúc boot với
+  // "require_streams(...) is not a function".
+  "compatibility_flags": [
+    // Populate process.env từ vars/secrets — code api/ hiện đọc
+    // process.env.JWT_SECRET / GEMINI_API_KEY / ... nên cần cờ này
+    // (mặc định đã bật từ compatibility_date 2025-04-01, ghi rõ để
+    // không ai vô tình tắt khi hạ compatibility_date).
+    "nodejs_compat_populate_process_env"
+  ],
+
+  // Workers Static Assets: frontend Vite build ra dist/ (4.6MB).
+  // - binding ASSETS: worker tự fetch asset cho request ngoài /api, /files
+  //   (xem api/worker.ts). Platform cũng phục vụ asset trực tiếp khi
+  //   request không khớp run_worker_first.
+  // - not_found_handling single-page-application: SPA fallback về
+  //   index.html (thay rewrites "/(.*)" -> /index.html của vercel.json).
+  // - run_worker_first: chỉ /api/* và /files/* mới chạy qua Worker
+  //   (Express); request asset đi thẳng, nhanh hơn và rẻ hơn.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/files/*"]
+  },
+
+  // D1 — DB chính, thay MySQL (api/_lib/mysql.ts đang được viết lại sang
+  // D1 bởi subagent khác; binding tên DB theo đúng tên đó).
+  // database_id CHƯA CÓ: tạo DB thật rồi điền — KHÔNG tạo D1 trong bước này.
+  //   npx wrangler d1 create mamvan
+  // rồi thay "__FILL_AFTER_D1_CREATE__" bằng database_id trả về.
+  // Deploy sẽ LỖI cho tới khi điền đúng id (wrangler validate binding).
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "mamvan",
+      "database_id": "__FILL_AFTER_D1_CREATE__"
+    }
+  ],
+
+  // Vars KHÔNG secret (chỉ giá trị public, được commit). Secrets KHÔNG
+  // ghi ở đây — nhập bằng `wrangler secret put <TÊN>` (xem dưới).
+  "vars": {
+    // Account ID Cloudflare cho nấc Workers AI gọi qua REST (api/_lib/aiKeys.ts
+    // ghi rõ "không phải secret"). Nguồn chính vẫn là ai_settings trong DB;
+    // env chỉ là fallback. TODO: thay bằng id thật của account, hoặc bỏ
+    // hẳn nếu nấc Workers AI chuyển sang Workers AI binding.
+    "CLOUDFLARE_ACCOUNT_ID": "__FILL_ACCOUNT_ID_IF_WORKERS_AI_REST_LEG_KEPT__"
+  }
+
+  // --- SECRETS (nhập bằng tay, KHÔNG commit giá trị) ---
+  //   npx wrangler secret put JWT_SECRET
+  //   npx wrangler secret put GEMINI_API_KEY
+  //   npx wrangler secret put GROQ_API_KEY
+  //   npx wrangler secret put OPENROUTER_API_KEY
+  //   npx wrangler secret put WORKERS_AI_API_KEY
+  //   npx wrangler secret put PASSWORD_VIEW_KEY
+  // (6 secret api/ đang đọc qua process.env — xem api/_lib/auth.ts,
+  // api/_lib/aiKeys.ts, api/_lib/passwordVault.ts. Key AI admin nhập trong
+  // màn "Cấu hình Mầm AI" lưu trong DB ai_settings vẫn là nguồn ưu tiên;
+  // secret env chỉ là fallback.)
+  //
+  // --- ENV CŨ, KHÔNG ĐẶT TRÊN WORKERS ---
+  //   MYSQL_HOST / MYSQL_PORT / MYSQL_USER / MYSQL_PASSWORD / MYSQL_DATABASE
+  //     -> chết cùng MySQL, thay bằng binding DB (D1) ở trên.
+  //   PORT / DIST_DIR -> không còn ý nghĩa (không listen TCP, asset do
+  //     platform phục vụ từ ./dist).
+  //   FILES_DIR -> đĩa VPS không còn; upload/file tĩnh chờ adapter R2
+  //     (subagent storage lo — chưa có bucket binding trong file này).
+  //
+  // --- DOMAIN ---
+  // workers.dev mặc định: https://mamvan.<account-subdomain>.workers.dev
+  // (subdomain account theo task là vut08905 — xác nhận lại sau deploy đầu).
+  // Custom domain mamvan.pro.vn CHƯA gắn: khi DNS sẵn sàng thì gắn qua
+  // dashboard (Workers & Pages -> mamvan -> Settings -> Domains) hoặc thêm
+  // "routes" ở đây. KHÔNG thêm routes placeholder khi zone chưa xác nhận.
+  //
+  // --- FILE CŨ KHÔNG CÒN TRONG ĐƯỜNG DEPLOY (giữ file, chỉ ghi chú) ---
+  //   vercel.json        -> header/CSP/rewrites Vercel-only; CSP đã chuyển
+  //                         sang api/worker.ts (withSecurityHeaders).
+  //   server.cjs         -> bundle build VPS cũ (file build, không sửa).
+  //   api/server.ts      -> entry listen TCP local/VPS (dev local).
+  //   api/vps-entry.ts   -> entry VPS: Express + express.static(dist/).
+  //                         Trên Workers thay bằng api/worker.ts + assets.
+}

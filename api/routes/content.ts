@@ -29,8 +29,8 @@ import { isSentinelId, topicTeacherId, studentTeacherId } from '../_lib/scope';
  * theory_lessons; topics trong DDL vẫn còn DEFAULT 'published' nhưng task
  * GĐ3 yêu cầu thống nhất draft khi tạo mới nên code ép 'draft' — lệch
  * này ghi rõ để tích hợp quyết có sửa DDL topics hay không).
- * Payload JSON: đọc/ghi nguyên JSON (parseJson trước khi dùng vì MySQL
- * có thể trả object hoặc string).
+ * Payload JSON: đọc/ghi nguyên JSON (parseJson trước khi dùng vì D1
+ * luôn trả TEXT cho cột JSON).
  *
  * Publish:
  * - Publish topic KHÔNG tự publish con (giữ hành vi hiện tại).
@@ -212,7 +212,7 @@ async function publishTopicRow(topicId: string, classIds: string[] | null): Prom
   if (classIds) v.class_ids = classIds;
   v.has_unpublished_edits = false;
   v.published_at = new Date().toISOString();
-  await execute('UPDATE `topics` SET `status` = ?, `video_payload` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?', [
+  await execute('UPDATE `topics` SET `status` = ?, `video_payload` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?', [
     'published',
     JSON.stringify(v),
     topicId,
@@ -292,7 +292,7 @@ async function publishPayloadRow(
   item.has_unpublished_edits = false;
   item.published_at = new Date().toISOString();
   if (classIds) item.class_ids = classIds;
-  await execute(`UPDATE \`${table}\` SET \`status\` = ?, \`payload\` = ?, \`updated_at\` = UTC_TIMESTAMP() WHERE \`id\` = ?`, [
+  await execute(`UPDATE \`${table}\` SET \`status\` = ?, \`payload\` = ?, \`updated_at\` = CURRENT_TIMESTAMP WHERE \`id\` = ?`, [
     'published',
     JSON.stringify(item),
     row.id,
@@ -308,7 +308,7 @@ async function setPayloadStatus(table: string, row: any, status: string): Promis
   const item = toPayloadItem(row);
   item.status = status;
   if (status !== 'published') delete (item as any).published_at;
-  await execute(`UPDATE \`${table}\` SET \`status\` = ?, \`payload\` = ?, \`updated_at\` = UTC_TIMESTAMP() WHERE \`id\` = ?`, [
+  await execute(`UPDATE \`${table}\` SET \`status\` = ?, \`payload\` = ?, \`updated_at\` = CURRENT_TIMESTAMP WHERE \`id\` = ?`, [
     status,
     JSON.stringify(item),
     row.id,
@@ -458,7 +458,7 @@ contentRouter.post('/topics', async (req: Request, res: Response) => {
     // Upsert theo id (saveTopic gốc dùng upsert onConflict id).
     await execute(
       'INSERT INTO `topics` (`id`, `teacher_id`, `title`, `category`, `order_index`, `video_payload`, `theory_payload`, `status`, `subject`, `grade`) ' +
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `teacher_id` = VALUES(`teacher_id`), `title` = VALUES(`title`), `category` = VALUES(`category`), `order_index` = VALUES(`order_index`), `video_payload` = VALUES(`video_payload`), `theory_payload` = VALUES(`theory_payload`), `status` = VALUES(`status`), `subject` = VALUES(`subject`), `grade` = VALUES(`grade`), `updated_at` = UTC_TIMESTAMP()',
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(`id`) DO UPDATE SET `teacher_id` = excluded.`teacher_id`, `title` = excluded.`title`, `category` = excluded.`category`, `order_index` = excluded.`order_index`, `video_payload` = excluded.`video_payload`, `theory_payload` = excluded.`theory_payload`, `status` = excluded.`status`, `subject` = excluded.`subject`, `grade` = excluded.`grade`, `updated_at` = CURRENT_TIMESTAMP',
       [
         id,
         teacherId,
@@ -492,7 +492,7 @@ contentRouter.patch('/topics/:id', async (req: Request, res: Response) => {
       return httpErr(res, 400, 'BAD_INPUT');
     }
     await execute(
-      'UPDATE `topics` SET `title` = ?, `category` = ?, `order_index` = ?, `video_payload` = ?, `theory_payload` = ?, `status` = ?, `subject` = ?, `grade` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?',
+      'UPDATE `topics` SET `title` = ?, `category` = ?, `order_index` = ?, `video_payload` = ?, `theory_payload` = ?, `status` = ?, `subject` = ?, `grade` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?',
       [
         body.title ?? body.payload?.title ?? row.title,
         body.tag ?? body.category ?? body.payload?.tag ?? row.category,
@@ -518,7 +518,7 @@ contentRouter.post('/topics/:id/delete', async (req: Request, res: Response) => 
     if (badId(id)) return httpErr(res, 400, 'BAD_INPUT');
     const row = await loadTopicOwned(req, res, id);
     if (!row) return;
-    await execute('UPDATE `topics` SET `deleted_at` = UTC_TIMESTAMP(), `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?', [id]);
+    await execute('UPDATE `topics` SET `deleted_at` = CURRENT_TIMESTAMP, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?', [id]);
     return res.status(200).json({ ok: true });
   } catch {
     return httpErr(res, 500, 'SERVER_ERROR');
@@ -544,7 +544,7 @@ contentRouter.post('/topics/reorder', async (req: Request, res: Response) => {
       if (!row) return;
     }
     for (let i = 0; i < ids.length; i++) {
-      await execute('UPDATE `topics` SET `order_index` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?', [i + 1, ids[i]]);
+      await execute('UPDATE `topics` SET `order_index` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?', [i + 1, ids[i]]);
     }
     return res.status(200).json({ ok: true });
   } catch {
@@ -568,7 +568,7 @@ contentRouter.post('/topics/:id/publish', async (req: Request, res: Response) =>
     if (classIds) v.class_ids = classIds;
     v.has_unpublished_edits = false;
     v.published_at = new Date().toISOString();
-    await execute('UPDATE `topics` SET `status` = ?, `video_payload` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?', [
+    await execute('UPDATE `topics` SET `status` = ?, `video_payload` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?', [
       'published',
       JSON.stringify(v),
       id,
@@ -586,7 +586,7 @@ contentRouter.post('/topics/:id/unpublish', async (req: Request, res: Response) 
     if (badId(id)) return httpErr(res, 400, 'BAD_INPUT');
     const row = await loadTopicOwned(req, res, id);
     if (!row) return;
-    await execute('UPDATE `topics` SET `status` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?', ['draft', id]);
+    await execute('UPDATE `topics` SET `status` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?', ['draft', id]);
     const fresh = await query<any>('SELECT * FROM `topics` WHERE `id` = ? LIMIT 1', [id]);
     return res.status(200).json(toTopic(fresh[0]));
   } catch {
@@ -600,7 +600,7 @@ contentRouter.post('/topics/:id/archive', async (req: Request, res: Response) =>
     if (badId(id)) return httpErr(res, 400, 'BAD_INPUT');
     const row = await loadTopicOwned(req, res, id);
     if (!row) return;
-    await execute('UPDATE `topics` SET `status` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?', ['archived', id]);
+    await execute('UPDATE `topics` SET `status` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?', ['archived', id]);
     const fresh = await query<any>('SELECT * FROM `topics` WHERE `id` = ? LIMIT 1', [id]);
     return res.status(200).json(toTopic(fresh[0]));
   } catch {
@@ -708,7 +708,7 @@ function payloadCreateHandler(table: string, prefix: string) {
       if (!item.class_ids) item.class_ids = ['all'];
       await execute(
         `INSERT INTO \`${table}\` (\`id\`, \`topic_id\`, \`status\`, \`payload\`, \`teacher_id\`) VALUES (?, ?, ?, ?, ?) ` +
-          'ON DUPLICATE KEY UPDATE `topic_id` = VALUES(`topic_id`), `status` = VALUES(`status`), `payload` = VALUES(`payload`), `teacher_id` = VALUES(`teacher_id`), `updated_at` = UTC_TIMESTAMP()',
+          'ON CONFLICT(`id`) DO UPDATE SET `topic_id` = excluded.`topic_id`, `status` = excluded.`status`, `payload` = excluded.`payload`, `teacher_id` = excluded.`teacher_id`, `updated_at` = CURRENT_TIMESTAMP',
         [id, topicId ? String(topicId) : null, status, JSON.stringify(item), teacherId]
       );
       const rows = await query<any>(`SELECT * FROM \`${table}\` WHERE \`id\` = ? LIMIT 1`, [id]);
@@ -733,7 +733,7 @@ function payloadPatchHandler(table: string) {
       if (!(await checkTopicOwnedForWrite(req, res, topicId ? String(topicId) : null))) return;
       const status = merged.status || row.status || 'draft';
       if (!['draft', 'published', 'archived'].includes(String(status))) return httpErr(res, 400, 'BAD_INPUT');
-      await execute(`UPDATE \`${table}\` SET \`topic_id\` = ?, \`status\` = ?, \`payload\` = ?, \`updated_at\` = UTC_TIMESTAMP() WHERE \`id\` = ?`, [
+      await execute(`UPDATE \`${table}\` SET \`topic_id\` = ?, \`status\` = ?, \`payload\` = ?, \`updated_at\` = CURRENT_TIMESTAMP WHERE \`id\` = ?`, [
         topicId ? String(topicId) : null,
         status,
         JSON.stringify(merged),
@@ -754,7 +754,7 @@ function payloadDeleteHandler(table: string) {
       if (badId(id) || id.length > 191) return httpErr(res, 400, 'BAD_INPUT');
       const row = await loadPayloadOwned(req, res, table, id);
       if (!row) return;
-      await execute(`UPDATE \`${table}\` SET \`deleted_at\` = UTC_TIMESTAMP(), \`updated_at\` = UTC_TIMESTAMP() WHERE \`id\` = ?`, [id]);
+      await execute(`UPDATE \`${table}\` SET \`deleted_at\` = CURRENT_TIMESTAMP, \`updated_at\` = CURRENT_TIMESTAMP WHERE \`id\` = ?`, [id]);
       return res.status(200).json({ ok: true });
     } catch {
       return httpErr(res, 500, 'SERVER_ERROR');
@@ -825,17 +825,22 @@ contentRouter.post('/quizzes/:id/publish', payloadPublishHandler('quizzes', true
 contentRouter.post('/quizzes/:id/unpublish', payloadStatusHandler('quizzes', 'draft'));
 contentRouter.post('/quizzes/:id/archive', payloadStatusHandler('quizzes', 'archived'));
 
-// Giá trị ghi lại vào cột JSON: mysql2 đã parse sẵn cột JSON nên giá trị
-// về dạng JS (chuỗi 'Hà Nội', mảng, số). Đẩy thẳng chuỗi chữ vào cột JSON
-// thì MySQL từ chối (Invalid JSON text) — đó là lý do nhân bản quiz có câu
-// điền từ bị 500, trong khi đáp án số '4' lọt vì tình cờ parse được thành
-// số JSON. Chuẩn hóa: chuỗi nào đã là JSON hợp lệ thì giữ nguyên, còn lại
-// stringify; giá trị khác stringify thẳng.
+// Giá trị ghi lại vào cột JSON. Bản MySQL: mysql2 đã parse sẵn cột JSON
+// nên giá trị về dạng JS (chuỗi 'Hà Nội', mảng, số) — đẩy thẳng chuỗi
+// chữ vào cột JSON thì MySQL từ chối (Invalid JSON text), đó là lý do
+// nhân bản quiz có câu điền từ bị 500, trong khi đáp án số '4' lọt vì
+// tình cờ parse được thành số JSON. Bản D1: cột JSON về dạng TEXT
+// (chuỗi JSON nguyên văn) nên chuỗi nào parse được thành JSON thì đã
+// là JSON hợp lệ — giữ nguyên, KHÔNG so canonical
+// (JSON.stringify(JSON.parse(v)) === v): TEXT JSON lưu không chuẩn
+// (khoảng trắng/thứ tự key khác) mà rơi vào nhánh stringify sẽ bị
+// bọc thêm 1 lớp ngoặc kép, thành chuỗi JSON thay vì giá trị gốc.
 function toJsonColumn(v: any): any {
   if (v === null || v === undefined) return null;
   if (typeof v === 'string') {
     try {
-      if (JSON.stringify(JSON.parse(v)) === v) return v;
+      JSON.parse(v);
+      return v;
     } catch {
       // Không phải JSON hợp lệ → stringify bên dưới.
     }
@@ -905,8 +910,16 @@ contentRouter.post('/quizzes/:id/duplicate', async (req: Request, res: Response)
         'INSERT INTO `quizzes` (`id`, `topic_id`, `status`, `payload`, `teacher_id`) VALUES (?, ?, ?, ?, ?)',
         [newQuizId, original.topicId ? String(original.topicId) : null, 'draft', JSON.stringify(quizPayload), duplicatorId]
       );
-      const r = await db.query<any>('SELECT * FROM `quizzes` WHERE `id` = ? LIMIT 1', [newQuizId]);
-      return r[0];
+      // D1: INSERT trong tx chỉ chạy ở cuối (batch) nên SELECT lại
+      // trong cùng tx sẽ trả undefined — dựng hàng từ dữ liệu đã biết
+      // (toPayloadItem chỉ cần id/topic_id/status/payload/teacher_id).
+      return {
+        id: newQuizId,
+        topic_id: original.topicId ? String(original.topicId) : null,
+        status: 'draft',
+        payload: JSON.stringify(quizPayload),
+        teacher_id: duplicatorId,
+      };
     });
     if (!cloned) return httpErr(res, 500, 'SERVER_ERROR');
     return res.status(200).json(toPayloadItem(cloned));
@@ -1101,7 +1114,7 @@ contentRouter.post('/questions', async (req: Request, res: Response) => {
     };
     await execute(
       'INSERT INTO `questions` (`id`, `topic_id`, `type`, `level`, `prompt`, `options`, `correct_answer`, `explanation`, `teacher_id`, `payload`, `max_score`, `grading_method`, `difficulty`) ' +
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `topic_id` = VALUES(`topic_id`), `type` = VALUES(`type`), `level` = VALUES(`level`), `prompt` = VALUES(`prompt`), `options` = VALUES(`options`), `correct_answer` = VALUES(`correct_answer`), `explanation` = VALUES(`explanation`), `teacher_id` = VALUES(`teacher_id`), `payload` = VALUES(`payload`), `max_score` = VALUES(`max_score`), `grading_method` = VALUES(`grading_method`), `difficulty` = VALUES(`difficulty`), `updated_at` = UTC_TIMESTAMP()',
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(`id`) DO UPDATE SET `topic_id` = excluded.`topic_id`, `type` = excluded.`type`, `level` = excluded.`level`, `prompt` = excluded.`prompt`, `options` = excluded.`options`, `correct_answer` = excluded.`correct_answer`, `explanation` = excluded.`explanation`, `teacher_id` = excluded.`teacher_id`, `payload` = excluded.`payload`, `max_score` = excluded.`max_score`, `grading_method` = excluded.`grading_method`, `difficulty` = excluded.`difficulty`, `updated_at` = CURRENT_TIMESTAMP',
       [
         id,
         topicId,
@@ -1166,7 +1179,7 @@ contentRouter.patch('/questions/:id', async (req: Request, res: Response) => {
     }
     const answer = merged.answer ?? merged.correct_answer ?? null;
     await execute(
-      'UPDATE `questions` SET `topic_id` = ?, `type` = ?, `level` = ?, `prompt` = ?, `options` = ?, `correct_answer` = ?, `explanation` = ?, `payload` = ?, `max_score` = ?, `grading_method` = ?, `difficulty` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?',
+      'UPDATE `questions` SET `topic_id` = ?, `type` = ?, `level` = ?, `prompt` = ?, `options` = ?, `correct_answer` = ?, `explanation` = ?, `payload` = ?, `max_score` = ?, `grading_method` = ?, `difficulty` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?',
       [
         topicId,
         dbType,

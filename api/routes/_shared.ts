@@ -6,7 +6,7 @@
  * - mysql: query<T>(sql, params?) -> T[]; execute(sql, params?) ->
  *   { affectedRows, insertId }; withTransaction<T>(fn) với fn(db: Db);
  *   Db = { query, execute } (cùng chữ ký, chạy trên 1 connection);
- *   parseJson(v, fallback) — JSON MySQL có thể về dạng object hoặc string.
+ *   parseJson(v, fallback) — JSON D1 luôn về dạng string (TEXT).
  * - auth: requireAuth (gắn req.caller), requireRole(...roles),
  *   httpErr(res, status, code) -> gửi { error: code };
  *   Caller = { userId, role: 'admin'|'teacher'|'student',
@@ -122,6 +122,16 @@ export function rejectSentinel(res: Response, value: unknown): boolean {
 export function toNum(v: unknown, fallback = 0): number {
   const n = Number(v);
   return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * Express 5 (@types/express 5): req.params values are `string | string[]`
+ * (splat params arrive as arrays). Our routes use single-value :params
+ * only — take the first element ('' when missing).
+ */
+export function paramStr(v: string | string[] | undefined): string {
+  if (Array.isArray(v)) return v[0] ?? '';
+  return v ?? '';
 }
 
 export function genId(prefix: string): string {

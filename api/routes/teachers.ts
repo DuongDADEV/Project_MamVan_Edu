@@ -13,7 +13,7 @@ import { Router } from 'express';
 import { query, execute } from '../_lib/mysql';
 import { requireAuth, requireRole, httpErr } from '../_lib/auth';
 import type { AuthedRequest } from '../_lib/auth';
-import { bodyOf, checkKeyLen, rejectSentinel, isAdmin, isTeacher, isStudent } from './_shared';
+import { bodyOf, checkKeyLen, rejectSentinel, paramStr, isAdmin, isTeacher, isStudent } from './_shared';
 
 export const teachersRouter = Router();
 teachersRouter.use(requireAuth);
@@ -52,7 +52,7 @@ teachersRouter.get('/teachers', async (req: AuthedRequest, res) => {
 
 teachersRouter.get('/teachers/:id', async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const id = req.params.id;
+  const id = paramStr(req.params.id);
   if (!checkKeyLen(res, id) || !rejectSentinel(res, id)) return;
   if (!canAccessTeacher(caller, id)) {
     httpErr(res, 403, 'FORBIDDEN');
@@ -80,7 +80,7 @@ const PATCH_COLS: Record<string, string> = {
 
 teachersRouter.patch('/teachers/:id', async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const id = req.params.id;
+  const id = paramStr(req.params.id);
   if (!checkKeyLen(res, id) || !rejectSentinel(res, id)) return;
   if (!canAccessTeacher(caller, id)) {
     httpErr(res, 403, 'FORBIDDEN');

@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
-import { query, execute, withTransaction, db } from '../_lib/mysql';
+import { query, execute, withTransaction, db, toMySQLDatetime } from '../_lib/mysql';
 import {
   requireAuth,
   httpErr,
@@ -204,8 +204,18 @@ async function createOne(
       'INSERT INTO `student_states` (`student_id`, `xp_today`, `xp_week`, `total_xp`, `active_seconds_today`, `consecutive_days`, `topic_mastery`) VALUES (?, 0, 0, 0, 0, 1, ?)',
       [profileId, JSON.stringify({ topic_1: 0, topic_2: 0, topic_3: 0, topic_4: 0 })]
     );
-    const rows = await db.query<any>('SELECT * FROM `students` WHERE `id` = ? LIMIT 1', [profileId]);
-    return rows[0];
+    // D1: INSERT trong tx chỉ chạy ở cuối (batch) nên SELECT lại
+    // trong cùng tx sẽ trả undefined — dựng hàng từ dữ liệu đã biết.
+    return {
+      id: profileId,
+      auth_user_id: authUserId,
+      username,
+      name,
+      class_id: classId,
+      student_code: studentCode,
+      dob: item.dob || null,
+      status: 'active',
+    };
   });
   // Két mật khẩu xem được (best-effort, sau transaction chính): chưa có
   // khóa/cột thì bỏ qua, tài khoản vẫn dùng được, mắt sẽ báo "chưa lưu".
@@ -455,37 +465,46 @@ studentsRouter.patch('/students/:id', async (req: Request, res: Response) => {
         if (wantedUsername && current.auth_user_id) {
           await db.execute('UPDATE `users` SET `email` = ? WHERE `id` = ?', [synthEmail('student', wantedUsername), String(current.auth_user_id)]);
         }
-        const sets: string[] = ['`updated_at` = UTC_TIMESTAMP()'];
+        const sets: string[] = ['`updated_at` = CURRENT_TIMESTAMP'];
         const params: any[] = [];
+        const applied: any = {};
         if (body.name !== undefined) {
           sets.push('`name` = ?');
           params.push(String(body.name));
+          applied.name = String(body.name);
         }
         if (wantedUsername) {
           sets.push('`username` = ?');
           params.push(wantedUsername);
+          applied.username = wantedUsername;
         }
         if (body.student_code !== undefined) {
           sets.push('`student_code` = ?');
           params.push(body.student_code === null ? null : String(body.student_code));
+          applied.student_code = body.student_code === null ? null : String(body.student_code);
         }
         if (body.dob !== undefined) {
           sets.push('`dob` = ?');
           params.push(body.dob || null);
+          applied.dob = body.dob || null;
         }
         if (targetClassId) {
           sets.push('`class_id` = ?');
           params.push(targetClassId);
+          applied.class_id = targetClassId;
         }
         if (body.status !== undefined) {
           if (!['active', 'locked'].includes(String(body.status))) throw new Error('BAD_STATUS');
           sets.push('`status` = ?');
           params.push(String(body.status));
+          applied.status = String(body.status);
         }
         params.push(id);
         await db.execute(`UPDATE \`students\` SET ${sets.join(', ')} WHERE \`id\` = ?`, params);
-        const r = await db.query<any>('SELECT * FROM `students` WHERE `id` = ? LIMIT 1', [id]);
-        return r[0];
+        // D1: UPDATE trong tx chỉ chạy ở cuối (batch) nên SELECT lại
+        // trong cùng tx sẽ trả hàng CŨ — dựng hàng mới từ `current`
+        // + các trường vừa đổi (hành vi response giữ nguyên).
+        return { ...current, ...applied, updated_at: toMySQLDatetime(new Date()) };
       });
       // Đồng bộ két xem được khi đổi mật khẩu qua PATCH (best-effort).
       if (newPassword) {
@@ -559,7 +578,7 @@ studentsRouter.post('/students/:id/change-class', async (req: Request, res: Resp
     }
     const cls = await query<any>('SELECT `id` FROM `classes` WHERE `id` = ? LIMIT 1', [newClassId]);
     if (!cls[0]) return httpErr(res, 400, 'CLASS_NOT_FOUND');
-    await execute('UPDATE `students` SET `class_id` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?', [newClassId, id]);
+    await execute('UPDATE `students` SET `class_id` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?', [newClassId, id]);
     const fresh = await query<any>('SELECT * FROM `students` WHERE `id` = ? LIMIT 1', [id]);
     return res.status(200).json(stripStudent(fresh[0]));
   } catch {
@@ -582,7 +601,7 @@ studentsRouter.post('/students/:id/toggle-lock', async (req: Request, res: Respo
     else if (body.locked !== undefined) isLocked = !!body.locked;
     else isLocked = String(current.status) !== 'locked'; // không kèm cờ → đảo trạng thái
     const status = isLocked ? 'locked' : 'active';
-    await execute('UPDATE `students` SET `status` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?', [status, id]);
+    await execute('UPDATE `students` SET `status` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?', [status, id]);
     const fresh = await query<any>('SELECT * FROM `students` WHERE `id` = ? LIMIT 1', [id]);
     return res.status(200).json(stripStudent(fresh[0]));
   } catch {

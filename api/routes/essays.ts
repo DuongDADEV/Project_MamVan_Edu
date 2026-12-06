@@ -36,6 +36,7 @@ import {
   checkKeyLen,
   rejectSentinel,
   toNum,
+  paramStr,
   isAdmin,
   isTeacher,
   isStudent,
@@ -311,7 +312,7 @@ async function appendQuestionResult(
   const cur: any[] = parseJson(rows[0]?.question_results, []);
   await tx.execute(
     'INSERT INTO `student_states` (`student_id`, `question_results`) VALUES (?, ?) ' +
-      'ON DUPLICATE KEY UPDATE `question_results` = VALUES(`question_results`)',
+      'ON CONFLICT(`student_id`) DO UPDATE SET `question_results` = excluded.`question_results`',
     [studentId, JSON.stringify([result, ...cur])]
   );
 }
@@ -393,7 +394,7 @@ essaysRouter.post('/essays', ah(async (req: AuthedRequest, res) => {
 
 essaysRouter.get('/essays/:id', ah(async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const id = req.params.id;
+  const id = paramStr(req.params.id);
   if (id.startsWith('review:')) {
     const reviewId = id.slice('review:'.length);
     if (!checkKeyLen(res, reviewId)) return;
@@ -424,7 +425,7 @@ essaysRouter.get('/essays/:id', ah(async (req: AuthedRequest, res) => {
 
 essaysRouter.patch('/essays/:id/draft', ah(async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const id = req.params.id;
+  const id = paramStr(req.params.id);
   const body = bodyOf(req);
   if (id.startsWith('review:')) {
     // Nháp phiếu gốc chỉ ở localStorage — server không ghi đè cột chấm
@@ -486,7 +487,7 @@ essaysRouter.patch('/essays/:id/draft', ah(async (req: AuthedRequest, res) => {
 // thì từ chối để không ghi đè điểm chốt. Phiếu review: không áp dụng.
 essaysRouter.post('/essays/:id/ai-suggestion', requireRole('teacher', 'admin'), ah(async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const id = req.params.id;
+  const id = paramStr(req.params.id);
   const body = bodyOf(req);
   if (id.startsWith('review:')) {
     httpErr(res, 400, 'BAD_INPUT');
@@ -538,7 +539,7 @@ essaysRouter.post('/essays/:id/ai-suggestion', requireRole('teacher', 'admin'), 
 
 essaysRouter.post('/essays/:id/grade', requireRole('teacher', 'admin'), ah(async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const id = req.params.id;
+  const id = paramStr(req.params.id);
   const body = bodyOf(req);
   const totalScore = toNum(body.totalScore ?? body.total_score, NaN);
   if (!Number.isFinite(totalScore) || totalScore < 0 || totalScore > 10) {
@@ -567,7 +568,7 @@ essaysRouter.post('/essays/:id/grade', requireRole('teacher', 'admin'), ah(async
       const answerScore = Math.round(((totalScore / 10) * maxScore) * 100) / 100;
       // gradePendingAnswer: review + câu trả lời + tổng lượt làm.
       await tx.execute(
-        'UPDATE `answer_reviews` SET `score_awarded` = ?, `feedback` = ?, `review_status` = ?, `reviewed_at` = UTC_TIMESTAMP(), `reviewer_id` = ?, `rubric_scores` = ? WHERE `review_id` = ?',
+        'UPDATE `answer_reviews` SET `score_awarded` = ?, `feedback` = ?, `review_status` = ?, `reviewed_at` = CURRENT_TIMESTAMP, `reviewer_id` = ?, `rubric_scores` = ? WHERE `review_id` = ?',
         [answerScore, teacherFeedback || null, 'GRADED', caller.teacherId || null, JSON.stringify(rubricScores), reviewId]
       );
       await tx.execute(
@@ -575,9 +576,18 @@ essaysRouter.post('/essays/:id/grade', requireRole('teacher', 'admin'), ah(async
         [answerScore, 'GRADED', rev.answer_id]
       );
       const allAns = await tx.query<any>(
-        'SELECT `score_awarded`, `grading_status` FROM `attempt_answers` WHERE `attempt_id` = ?',
+        'SELECT `answer_id`, `score_awarded`, `grading_status` FROM `attempt_answers` WHERE `attempt_id` = ?',
         [ans.attempt_id]
       );
+      // D1: UPDATE attempt_answers trên tx chỉ chạy ở cuối (batch)
+      // nên SELECT lại thấy điểm/trạng thái CŨ của câu vừa chấm —
+      // phủ giá trị mới lên hàng đó trước khi cộng tổng.
+      for (const a of allAns) {
+        if (a.answer_id === rev.answer_id) {
+          a.score_awarded = answerScore;
+          a.grading_status = 'GRADED';
+        }
+      }
       const total = allAns.reduce((s: number, a: any) => s + Number(a.score_awarded ?? 0), 0);
       const allGraded = allAns.every((a: any) => a.grading_status === 'GRADED');
       await tx.execute(
@@ -619,7 +629,7 @@ essaysRouter.post('/essays/:id/grade', requireRole('teacher', 'admin'), ah(async
     if (!row) return null;
     if (isTeacher(caller) && !(await canAccessStudent(tx, caller, row.student_id))) return 'FORBIDDEN';
     await tx.execute(
-      'UPDATE `essay_submissions` SET `status` = ?, `teacher_feedback` = ?, `rubric_scores` = ?, `total_score` = ?, `graded_at` = UTC_TIMESTAMP() WHERE `id` = ?',
+      'UPDATE `essay_submissions` SET `status` = ?, `teacher_feedback` = ?, `rubric_scores` = ?, `total_score` = ?, `graded_at` = CURRENT_TIMESTAMP WHERE `id` = ?',
       ['GRADED', teacherFeedback, JSON.stringify(rubricScores), totalScore, id]
     );
     const qRows = await tx.query<any>('SELECT `topic_id`, `level` FROM `questions` WHERE `id` = ? LIMIT 1', [row.question_id]);
@@ -724,7 +734,7 @@ essaysRouter.post('/reviews/:answerId/grade', requireRole('teacher', 'admin'), a
     if (!studentId) return null;
     if (isTeacher(caller) && !(await canAccessStudent(tx, caller, studentId))) return 'FORBIDDEN';
     await tx.execute(
-      'UPDATE `answer_reviews` SET `score_awarded` = ?, `feedback` = ?, `review_status` = ?, `reviewed_at` = UTC_TIMESTAMP(), `reviewer_id` = ?' +
+      'UPDATE `answer_reviews` SET `score_awarded` = ?, `feedback` = ?, `review_status` = ?, `reviewed_at` = CURRENT_TIMESTAMP, `reviewer_id` = ?' +
         (rubricScores !== undefined ? ', `rubric_scores` = ?' : '') +
         ' WHERE `review_id` = ?',
       rubricScores !== undefined
@@ -736,9 +746,18 @@ essaysRouter.post('/reviews/:answerId/grade', requireRole('teacher', 'admin'), a
       [score, 'GRADED', answerId]
     );
     const allAns = await tx.query<any>(
-      'SELECT `score_awarded`, `grading_status` FROM `attempt_answers` WHERE `attempt_id` = ?',
+      'SELECT `answer_id`, `score_awarded`, `grading_status` FROM `attempt_answers` WHERE `attempt_id` = ?',
       [ans.attempt_id]
     );
+    // D1: UPDATE attempt_answers trên tx chỉ chạy ở cuối (batch) nên
+    // SELECT lại thấy điểm/trạng thái CŨ của câu vừa chấm — phủ giá
+    // trị mới lên hàng đó trước khi cộng tổng.
+    for (const a of allAns) {
+      if (a.answer_id === answerId) {
+        a.score_awarded = score;
+        a.grading_status = 'GRADED';
+      }
+    }
     const total = allAns.reduce((s: number, a: any) => s + Number(a.score_awarded ?? 0), 0);
     const allGraded = allAns.every((a: any) => a.grading_status === 'GRADED');
     await tx.execute(

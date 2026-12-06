@@ -225,7 +225,7 @@ async function insertRefreshToken(
   const raw = crypto.randomBytes(32).toString('hex');
   await tx.execute(
     `INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at, revoked)
-     VALUES (?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY), 0)`,
+     VALUES (?, ?, ?, datetime('now', '+7 days'), 0)`,
     [crypto.randomUUID(), userId, hashRefreshToken(raw)]
   );
   return raw;
@@ -258,7 +258,7 @@ export async function validateRefreshToken(
   if (!token) return null;
   const rows = await db.query<any[]>(
     `SELECT user_id FROM refresh_tokens
-      WHERE token_hash = ? AND revoked = 0 AND expires_at > UTC_TIMESTAMP() LIMIT 1`,
+      WHERE token_hash = ? AND revoked = 0 AND expires_at > CURRENT_TIMESTAMP LIMIT 1`,
     [hashRefreshToken(token)]
   );
   const row = rows[0];

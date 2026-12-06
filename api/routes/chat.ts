@@ -12,8 +12,8 @@
  * MAX_STORED trong store). Thứ tự prune: cũ nhất theo created_at
  * rồi seq (như pruneAssistantChatHistory gốc).
  * Tin chat tạo mới LUÔN có text (kể cả rỗng) — DB đã bỏ default ''.
- * Upsert dùng INSERT ... ON DUPLICATE KEY UPDATE dạng no-op
- * (client_id = client_id) sau khi DDL đã xác nhận UNIQUE
+ * Upsert dùng INSERT ... ON CONFLICT(teacher_id, client_id) DO UPDATE
+ * dạng no-op (client_id = excluded.client_id) sau khi DDL đã xác nhận UNIQUE
  * (teacher_id, client_id) — đúng ngữ nghĩa "trùng là no-op" của
  * upsertAssistantChatMessages gốc (2 trình duyệt append đồng thời
  * không ghi đè nhau).
@@ -94,10 +94,10 @@ chatRouter.post('/chat/messages', requireRole('teacher', 'admin'), ah(async (req
   }
   for (const m of rows) {
     // text LUÔN gửi, kể cả rỗng (DB không còn default ''). created_at
-    // thiếu thì dùng UTC_TIMESTAMP(6) (cột NOT NULL, không insert NULL).
+    // thiếu thì dùng CURRENT_TIMESTAMP (cột NOT NULL, không insert NULL).
     await execute(
       'INSERT INTO `assistant_chat_messages` (`teacher_id`, `client_id`, `role`, `text`, `tool_runs`, `chart`, `followups`, `is_error`, `created_at`) ' +
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, UTC_TIMESTAMP(6))) ON DUPLICATE KEY UPDATE `client_id` = `client_id`',
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP)) ON CONFLICT(`teacher_id`, `client_id`) DO UPDATE SET `client_id` = excluded.`client_id`',
       [
         teacherId,
         m.clientId,

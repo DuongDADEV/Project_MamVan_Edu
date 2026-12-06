@@ -35,6 +35,7 @@ import {
   checkKeyLen,
   rejectSentinel,
   toNum,
+  paramStr,
   isAdmin,
   isTeacher,
   isStudent,
@@ -161,10 +162,10 @@ rewardsRouter.post('/rewards', requireRole('teacher', 'admin'), async (req: Auth
   await query(
     'INSERT INTO `reward_tiers` (`id`, `teacher_id`, `required_xp`, `xp_cost`, `required_attendance_days`, `tier_key`, `teaser_description`, `secret_name`, `secret_description`, `is_physical`, `name`, `description`, `stock`, `is_active`) ' +
       'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ' +
-      'ON DUPLICATE KEY UPDATE `teacher_id` = VALUES(`teacher_id`), `required_xp` = VALUES(`required_xp`), `xp_cost` = VALUES(`xp_cost`), ' +
-      '`required_attendance_days` = VALUES(`required_attendance_days`), `tier_key` = VALUES(`tier_key`), `teaser_description` = VALUES(`teaser_description`), ' +
-      '`secret_name` = VALUES(`secret_name`), `secret_description` = VALUES(`secret_description`), `is_physical` = VALUES(`is_physical`), ' +
-      '`name` = VALUES(`name`), `description` = VALUES(`description`), `stock` = VALUES(`stock`), `is_active` = VALUES(`is_active`)',
+      'ON CONFLICT(`id`) DO UPDATE SET `teacher_id` = excluded.`teacher_id`, `required_xp` = excluded.`required_xp`, `xp_cost` = excluded.`xp_cost`, ' +
+      '`required_attendance_days` = excluded.`required_attendance_days`, `tier_key` = excluded.`tier_key`, `teaser_description` = excluded.`teaser_description`, ' +
+      '`secret_name` = excluded.`secret_name`, `secret_description` = excluded.`secret_description`, `is_physical` = excluded.`is_physical`, ' +
+      '`name` = excluded.`name`, `description` = excluded.`description`, `stock` = excluded.`stock`, `is_active` = excluded.`is_active`',
     [
       id,
       teacherId,
@@ -453,7 +454,7 @@ async function applyRequestStatus(
 
 rewardsRouter.patch('/reward-requests/:id', ah(async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const id = req.params.id;
+  const id = paramStr(req.params.id);
   if (!checkKeyLen(res, id)) return;
   const body = bodyOf(req);
   const status = body.status;

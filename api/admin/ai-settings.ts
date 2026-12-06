@@ -93,7 +93,7 @@ async function loadSettingValue(key: string): Promise<any | null> {
 
 async function upsertSetting(key: string, value: any): Promise<void> {
   await execute(
-    'INSERT INTO `ai_settings` (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)',
+    'INSERT INTO `ai_settings` (`key`, `value`) VALUES (?, ?) ON CONFLICT(`key`) DO UPDATE SET `value` = excluded.`value`',
     [key, JSON.stringify(value)]
   );
 }

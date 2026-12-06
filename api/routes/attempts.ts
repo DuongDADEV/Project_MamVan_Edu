@@ -39,6 +39,7 @@ import {
   checkKeyLen,
   rejectSentinel,
   toNum,
+  paramStr,
   genId,
   isAdmin,
   isTeacher,
@@ -202,7 +203,7 @@ attemptsRouter.get('/student-states', async (req: AuthedRequest, res) => {
 
 attemptsRouter.get('/student-states/:studentId', async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const studentId = req.params.studentId;
+  const studentId = paramStr(req.params.studentId);
   if (!checkKeyLen(res, studentId) || !rejectSentinel(res, studentId)) return;
   if (!(await canAccessStudent(db, caller, studentId))) {
     httpErr(res, 403, 'FORBIDDEN');
@@ -217,7 +218,7 @@ attemptsRouter.get('/student-states/:studentId', async (req: AuthedRequest, res)
 
 attemptsRouter.put('/student-states/:studentId', ah(async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const studentId = req.params.studentId;
+  const studentId = paramStr(req.params.studentId);
   if (!checkKeyLen(res, studentId) || !rejectSentinel(res, studentId)) return;
   if (!(await canAccessStudent(db, caller, studentId))) {
     httpErr(res, 403, 'FORBIDDEN');
@@ -231,18 +232,20 @@ attemptsRouter.put('/student-states/:studentId', ah(async (req: AuthedRequest, r
   const cols = filterStateInput(bodyOf(req));
   const fields = Object.keys(cols);
   if (fields.length) {
-    const sets = fields.map((c) => `\`${c}\` = ?`).join(', ');
+    // D1: ON CONFLICT(`student_id`) + excluded.col — không cần bộ
+    // param thứ hai cho mệnh đề UPDATE như VALUES() của MySQL.
+    const sets = fields.map((c) => `\`${c}\` = excluded.\`${c}\``).join(', ');
     const vals = fields.map((c) => cols[c]);
     await execute(
       `INSERT INTO \`student_states\` (\`student_id\`, ${fields.map((c) => `\`${c}\``).join(', ')}) ` +
         `VALUES (?, ${fields.map(() => '?').join(', ')}) ` +
-        `ON DUPLICATE KEY UPDATE ${sets}`,
-      [studentId, ...vals, ...vals]
+        `ON CONFLICT(\`student_id\`) DO UPDATE SET ${sets}`,
+      [studentId, ...vals]
     );
   } else {
     // Không có trường hợp lệ vẫn đảm bảo dòng state tồn tại.
     await execute(
-      'INSERT IGNORE INTO `student_states` (`student_id`) VALUES (?)',
+      'INSERT OR IGNORE INTO `student_states` (`student_id`) VALUES (?)',
       [studentId]
     );
   }
@@ -268,7 +271,7 @@ attemptsRouter.post(
     const today = vnToday();
     const out = await withTransaction(async (tx: Db) => {
       const rows = await tx.query<any>(
-        'SELECT `last_attendance_date` FROM `student_states` WHERE `student_id` = ? LIMIT 1',
+        'SELECT `last_attendance_date`, `unlocked_badge_ids` FROM `student_states` WHERE `student_id` = ? LIMIT 1',
         [studentId]
       );
       const rawLast = rows[0]?.last_attendance_date;
@@ -289,12 +292,11 @@ attemptsRouter.post(
       const awarded: any = await awardCheckIn(tx, studentId, today);
       // Huy hiệu streak (luật App gốc): 3 ngày -> badge_streak_3,
       // 5 ngày -> badge_streak_full — chỉ xp.ts không lo phần này.
-      const post = await tx.query<any>(
-        'SELECT `attendance_days_this_week`, `unlocked_badge_ids` FROM `student_states` WHERE `student_id` = ? LIMIT 1',
-        [studentId]
-      );
-      const nextDays = post[0]?.attendance_days_this_week ?? 0;
-      const badges: string[] = parseJson(post[0]?.unlocked_badge_ids, []);
+      // D1: awardCheckIn ghi bằng batch cuối tx nên SELECT lại số ngày
+      // trong cùng tx sẽ đọc số CŨ — dùng attendanceDaysThisWeek mà
+      // awardCheckIn tính sẵn + huy hiệu đọc từ trước khi cộng.
+      const nextDays = awarded.attendanceDaysThisWeek ?? 0;
+      const badges: string[] = parseJson(rows[0]?.unlocked_badge_ids, []);
       let changed = false;
       if (nextDays >= 3 && !badges.includes('badge_streak_3')) {
         badges.push('badge_streak_3');
@@ -529,7 +531,7 @@ attemptsRouter.post('/attempts', requireRole('student'), ah(async (req: AuthedRe
     await tx.execute(
       'INSERT INTO `attempts` (`attempt_id`, `student_id`, `assignment_id`, `learning_activity_id`, `attempt_no`, `status`, ' +
         '`started_at`, `submitted_at`, `submitted_date`, `total_time_seconds`, `score_awarded`, `max_score`, `grading_status`, `grading_mode`) ' +
-        'VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), ?, ?, ?, ?, ?, ?)',
+        'VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?)',
       [
         attemptId,
         studentId,
@@ -580,7 +582,7 @@ attemptsRouter.post('/attempts', requireRole('student'), ah(async (req: AuthedRe
     const curResults: any[] = parseJson(stRows[0]?.question_results, []);
     await tx.execute(
       'INSERT INTO `student_states` (`student_id`, `question_results`) VALUES (?, ?) ' +
-        'ON DUPLICATE KEY UPDATE `question_results` = VALUES(`question_results`)',
+        'ON CONFLICT(`student_id`) DO UPDATE SET `question_results` = excluded.`question_results`',
       [studentId, JSON.stringify([...qResults, ...curResults])]
     );
     // XP nộp bài: không phụ thuộc đúng/sai; GIỮ HÀNH VI CLIENT CŨ —
@@ -589,10 +591,16 @@ attemptsRouter.post('/attempts', requireRole('student'), ah(async (req: AuthedRe
     // TRƯỚC khi insert nên = 0 đúng khi đây là lần đầu. Key
     // submission:<attemptId> của xp.ts chỉ chống retry trùng attempt.
     const priorCount = toNum(countRows[0]?.c, 0);
+    // D1: awardSubmission ghi bằng batch cuối tx nên getTotals(tx)
+    // gọi sau sẽ đọc tổng XP CŨ — dùng tổng đã tính sẵn trong JS mà
+    // awardSubmission trả về; chỉ getTotals khi không cộng XP.
+    let totals: any;
     if (assignmentId && xpReward > 0 && priorCount === 0) {
-      await awardSubmission(tx, studentId, attemptId, xpReward);
+      const awardedXp: any = await awardSubmission(tx, studentId, attemptId, xpReward);
+      totals = { totalXp: awardedXp.totalXp, xpToday: awardedXp.xpToday, xpWeek: awardedXp.xpWeek };
+    } else {
+      totals = await getTotals(tx, studentId);
     }
-    const totals: any = await getTotals(tx, studentId);
     return {
       attemptId,
       autoScore,
@@ -684,7 +692,7 @@ attemptsRouter.post('/quiz-completions', requireRole('student'), async (req: Aut
     if (!curSteps.includes(marker)) {
       await tx.execute(
         'INSERT INTO `student_states` (`student_id`, `completed_steps`) VALUES (?, ?) ' +
-          'ON DUPLICATE KEY UPDATE `completed_steps` = VALUES(`completed_steps`)',
+          'ON CONFLICT(`student_id`) DO UPDATE SET `completed_steps` = excluded.`completed_steps`',
         [studentId, JSON.stringify([...curSteps, marker])]
       );
     }
@@ -822,7 +830,7 @@ attemptsRouter.post('/attempts/:id/regrade', requireRole('teacher', 'admin'), ah
       const cur: any[] = parseJson(stRows[0]?.question_results, []);
       await tx.execute(
         'INSERT INTO `student_states` (`student_id`, `question_results`) VALUES (?, ?) ' +
-          'ON DUPLICATE KEY UPDATE `question_results` = VALUES(`question_results`)',
+          'ON CONFLICT(`student_id`) DO UPDATE SET `question_results` = excluded.`question_results`',
         [att.student_id, JSON.stringify([...qResults, ...cur])]
       );
     }
@@ -926,7 +934,7 @@ attemptsRouter.post('/assignments', requireRole('teacher', 'admin'), ah(async (r
     }
     for (const sid of studentIds) {
       await tx.execute(
-        'INSERT INTO `assignment_targets` (`target_id`, `assignment_id`, `student_id`, `assigned_at`, `due_at`, `submission_status`) VALUES (?, ?, ?, UTC_TIMESTAMP(), ?, ?)',
+        'INSERT INTO `assignment_targets` (`target_id`, `assignment_id`, `student_id`, `assigned_at`, `due_at`, `submission_status`) VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?, ?)',
         [genId('tgt_') + sid.slice(0, 4), id, sid, dueAt, 'NOT_SUBMITTED']
       );
     }
@@ -1068,7 +1076,7 @@ attemptsRouter.get('/student-attempts-with-answers', requireRole('student'), asy
 
 attemptsRouter.get('/assignments/:id', async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const id = req.params.id;
+  const id = paramStr(req.params.id);
   if (!checkKeyLen(res, id)) return;
   const rows = await query<any>('SELECT * FROM `assignments` WHERE `id` = ? LIMIT 1', [id]);
   const a = rows[0];
@@ -1143,7 +1151,7 @@ attemptsRouter.get('/assignments/:id', async (req: AuthedRequest, res) => {
 
 attemptsRouter.patch('/assignments/:id', requireRole('teacher', 'admin'), ah(async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const id = req.params.id;
+  const id = paramStr(req.params.id);
   if (!checkKeyLen(res, id)) return;
   const rows = await query<any>('SELECT * FROM `assignments` WHERE `id` = ? LIMIT 1', [id]);
   const a = rows[0];
@@ -1172,7 +1180,7 @@ attemptsRouter.patch('/assignments/:id', requireRole('teacher', 'admin'), ah(asy
     // mới; không publish thì published_at giữ nguyên (không unpublish ở đây).
     const publishedAt = body.publish === true ? a.published_at || toMySQLDatetime(nowIso) : a.published_at;
     await tx.execute(
-      'UPDATE `assignments` SET `title` = ?, `target_class_id` = ?, `due_at` = ?, `is_timed` = ?, `time_limit_minutes` = ?, `xp_reward` = ?, `published_at` = ?, `updated_at` = UTC_TIMESTAMP() WHERE `id` = ?',
+      'UPDATE `assignments` SET `title` = ?, `target_class_id` = ?, `due_at` = ?, `is_timed` = ?, `time_limit_minutes` = ?, `xp_reward` = ?, `published_at` = ?, `updated_at` = CURRENT_TIMESTAMP WHERE `id` = ?',
       [
         body.title ?? a.title,
         classId,
@@ -1213,7 +1221,7 @@ attemptsRouter.patch('/assignments/:id', requireRole('teacher', 'admin'), ah(asy
       for (const sid of studentIds) {
         if (!existingIds.has(sid)) {
           await tx.execute(
-            'INSERT INTO `assignment_targets` (`target_id`, `assignment_id`, `student_id`, `assigned_at`, `due_at`, `submission_status`) VALUES (?, ?, ?, UTC_TIMESTAMP(), ?, ?)',
+            'INSERT INTO `assignment_targets` (`target_id`, `assignment_id`, `student_id`, `assigned_at`, `due_at`, `submission_status`) VALUES (?, ?, ?, CURRENT_TIMESTAMP, ?, ?)',
             [genId('tgt_') + sid.slice(0, 4), id, sid, dueAt, 'NOT_SUBMITTED']
           );
         }
@@ -1283,7 +1291,7 @@ attemptsRouter.delete('/assignments/:id', requireRole('teacher', 'admin'), async
 // ---------------------------------------------------------------- topic complete
 attemptsRouter.post('/topics/:id/complete', requireRole('student'), async (req: AuthedRequest, res) => {
   const caller = req.caller!;
-  const topicId = req.params.id;
+  const topicId = paramStr(req.params.id);
   if (!checkKeyLen(res, topicId) || !rejectSentinel(res, topicId)) return;
   const studentId = caller.studentId;
   if (!studentId) {
@@ -1321,8 +1329,8 @@ attemptsRouter.post('/topics/:id/complete', requireRole('student'), async (req: 
     [topicId]
   );
   const payloadQuizRows = await query<any>(
-    'SELECT `id`, `status`, `payload` FROM `quizzes` WHERE `deleted_at` IS NULL AND JSON_EXTRACT(`payload`, "$.topicId") = ?',
-    [JSON.stringify(topicId)]
+    'SELECT `id`, `status`, `payload` FROM `quizzes` WHERE `deleted_at` IS NULL AND json_extract(`payload`, \'$.topicId\') = ?',
+    [topicId]
   );
   const quizById = new Map<string, any>();
   for (const q of [...quizRows, ...payloadQuizRows]) quizById.set(q.id, q);
@@ -1482,7 +1490,7 @@ attemptsRouter.post('/topics/:id/complete', requireRole('student'), async (req: 
     if (!curSteps.includes(completeKey)) curSteps.push(completeKey);
     await tx.execute(
       'INSERT INTO `student_states` (`student_id`, `completed_steps`) VALUES (?, ?) ' +
-        'ON DUPLICATE KEY UPDATE `completed_steps` = VALUES(`completed_steps`)',
+        'ON CONFLICT(`student_id`) DO UPDATE SET `completed_steps` = excluded.`completed_steps`',
       [studentId, JSON.stringify(curSteps)]
     );
     return { awarded: res2.awarded > 0, totalXp: res2.totalXp, xpToday: res2.xpToday, xpWeek: res2.xpWeek };

@@ -245,12 +245,12 @@ authRouter.post('/auth/sign-in', async (req: Request, res: Response) => {
       // session_status đặt 'ACTIVE' — giá trị lịch sử trong dữ liệu cũ là
       // 'COMPLETED' cho phiên đã kết thúc; phiên vừa mở là 'ACTIVE').
       await execute(
-        'UPDATE `students` SET `has_logged_in` = 1, `last_active_at` = UTC_TIMESTAMP() WHERE `id` = ?',
+        'UPDATE `students` SET `has_logged_in` = 1, `last_active_at` = CURRENT_TIMESTAMP WHERE `id` = ?',
         [profile.id]
       );
       await execute(
         'INSERT INTO `student_sessions` (`session_id`, `student_id`, `login_at`, `login_date`, `session_status`) ' +
-          'VALUES (?, ?, UTC_TIMESTAMP(), ?, ?)',
+          'VALUES (?, ?, CURRENT_TIMESTAMP, ?, ?)',
         [randomUUID(), profile.id, vnToday(), 'ACTIVE']
       );
     }
