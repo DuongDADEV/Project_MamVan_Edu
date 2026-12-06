@@ -48,11 +48,13 @@
  *   - Không có `app.listen(port)` thật: `app.listen(3000)` ở đây chỉ
  *     đăng ký server vào bảng nội bộ của runtime (không mở TCP socket),
  *     port 3000 chỉ là khóa định tuyến nội bộ.
- *   - Không có đĩa ghi được: /api/media/upload (multer diskStorage) và
- *     mountFiles() (express.static trên FILES_DIR) sẽ lỗi cho tới khi
- *     adapter storage R2 thay thế (xem báo cáo worker — CHỈ thiết kế,
- *     chưa code adapter). /files/* vẫn rẽ vào Express để giữ nguyên
- *     route tương thích, file không có thì fall-through -> 404 của /api.
+ *   - Không có đĩa ghi được: /api/media/upload và mountFiles() chạy
+ *     bằng adapter R2 (api/_lib/r2files.ts + api/routes/media.ts +
+ *     api/_lib/filesStatic.ts, bucket `mamvan-files`, binding FILES):
+ *     upload single-shot stream thẳng qua busboy sang R2 (file ≤90MB),
+ *     file lớn hơn đi multipart từng chunk 10MB (giới hạn body 100MB
+ *     của edge Cloudflare — xem media.ts); /files/* phục vụ từ R2 kèm
+ *     Range, file không có → 404.
  *   - vercel.json KHÔNG nằm trong đường deploy Cloudflare (không xóa
  *     file, chỉ ghi chú): header CSP/CORS cũ của nó đã chuyển sang đây
  *     (hàm withSecurityHeaders + CSP bên dưới).
@@ -73,6 +75,8 @@ app.listen(EXPRESS_PORT);
 interface WorkerEnv {
   /** D1 binding — database `mamvan` (xem wrangler.jsonc). */
   DB: D1Database;
+  /** R2 binding — bucket `mamvan-files` (xem wrangler.jsonc). */
+  FILES: R2Bucket;
   /** Static Assets binding — dist/ (xem wrangler.jsonc). */
   ASSETS: Fetcher;
   /** CLOUDFLARE_ACCOUNT_ID — var không secret (nấc Workers AI REST). */
@@ -156,10 +160,11 @@ export default {
     // tiếp). /files/* đi qua Express để giữ nguyên route tương thích
     // của mountFiles() (xem header file về giới hạn đĩa trên Workers).
     if (path === '/api' || path.startsWith('/api/') || path.startsWith('/files/')) {
-      // Đưa D1 binding vào app.locals cho request này (best-effort —
+      // Đưa D1 + R2 binding vào app.locals cho request này (best-effort —
       // đường chính thức vẫn là `env` từ 'cloudflare:workers' trong
-      // api/_lib/mysql.ts, xem header file).
+      // api/_lib/mysql.ts và api/_lib/r2files.ts, xem header file).
       (app.locals as Record<string, unknown>).DB = env.DB;
+      (app.locals as Record<string, unknown>).FILES = env.FILES;
       const res = await handleAsNodeRequest(EXPRESS_PORT, request);
       return withSecurityHeaders(res);
     }

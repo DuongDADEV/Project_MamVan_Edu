@@ -41,17 +41,26 @@
     "run_worker_first": ["/api/*", "/files/*"]
   },
 
-  // D1 — DB chính, thay MySQL (api/_lib/mysql.ts đang được viết lại sang
-  // D1 bởi subagent khác; binding tên DB theo đúng tên đó).
-  // database_id CHƯA CÓ: tạo DB thật rồi điền — KHÔNG tạo D1 trong bước này.
-  //   npx wrangler d1 create mamvan
-  // rồi thay "__FILL_AFTER_D1_CREATE__" bằng database_id trả về.
-  // Deploy sẽ LỖI cho tới khi điền đúng id (wrangler validate binding).
+  // D1 — DB chính, thay MySQL (api/_lib/mysql.ts đã viết lại sang D1
+  // 06/12; database_id là DB thật đã tạo).
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "mamvan",
       "database_id": "2f22321a-d3ea-4bbd-8865-6b49901b0f06"
+    }
+  ],
+
+  // R2 — kho file bài giảng, thay đĩa VPS (api/_lib/r2files.ts +
+  // api/routes/media.ts + api/_lib/filesStatic.ts). Bucket `mamvan-files`
+  // đã tạo sẵn 06/12 (KHÔNG tạo mới ở đây); binding tên FILES.
+  // Upload single-shot stream qua Worker (file ≤90MB); file lớn hơn đi
+  // multipart từng chunk 10MB (giới hạn body 100MB của edge — xem
+  // api/routes/media.ts). KHÔNG cần secret/key riêng: binding đủ.
+  "r2_buckets": [
+    {
+      "binding": "FILES",
+      "bucket_name": "mamvan-files"
     }
   ],
 
@@ -82,8 +91,8 @@
   //     -> chết cùng MySQL, thay bằng binding DB (D1) ở trên.
   //   PORT / DIST_DIR -> không còn ý nghĩa (không listen TCP, asset do
   //     platform phục vụ từ ./dist).
-  //   FILES_DIR -> đĩa VPS không còn; upload/file tĩnh chờ adapter R2
-  //     (subagent storage lo — chưa có bucket binding trong file này).
+  //   FILES_DIR -> đĩa VPS không còn; upload/file tĩnh chạy bằng
+  //     adapter R2 (binding FILES ở trên), xem api/_lib/r2files.ts.
   //
   // --- DOMAIN ---
   // workers.dev mặc định: https://mamvan.<account-subdomain>.workers.dev

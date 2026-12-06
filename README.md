@@ -46,8 +46,12 @@ File cũ KHÔNG còn trong đường deploy (giữ nguyên file, chỉ ghi chú)
 - `api/server.ts` — entry listen TCP, chỉ dùng dev local.
 - `api/vps-entry.ts` — entry VPS (Express + `express.static(dist/)`).
 
-Giới hạn đang chờ subagent khác: upload file (`POST /api/media/upload`,
-multer ghi đĩa + `GET /files/*` từ `FILES_DIR`) chưa chạy được trên Workers
-(không có đĩa ghi) cho tới khi có adapter storage R2 — route `/files/*`
-và contract `{ url: '/files/{folder}/{ts}_{random6}.{ext}' }` được giữ nguyên.
+File upload (adapter R2 — xong): `POST /api/media/upload` stream thẳng
+multipart qua busboy sang R2 bucket `mamvan-files` (binding `FILES` trong
+`wrangler.jsonc`); `GET /files/*` phục vụ từ R2 kèm Range. File ≤90MB đi
+single-shot; file lớn hơn (tới 500MB) đi multipart từng chunk 10MB
+(`POST /api/media/multipart/init|part|complete|abort`) vì edge Cloudflare
+chặn request qua Worker ở 100MB (Free/Pro). Contract giữ nguyên:
+`{ url: '/files/{folder}/{ts}_{random}.{ext}' }`. Xem `api/_lib/r2files.ts`,
+`api/routes/media.ts`, `api/_lib/filesStatic.ts`.
 

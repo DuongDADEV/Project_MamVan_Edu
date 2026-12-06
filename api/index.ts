@@ -5,10 +5,11 @@
  * viết lại thành Router với route '/') tại đúng path cũ + phục vụ thư
  * mục /files/ tĩnh cho video (xem api/_lib/filesStatic.ts).
  *
- * Chạy: `npm run server` (tsx api/server.ts) hoặc nhúng `app` vào entry
- * của VPS. Biến env cần có: MYSQL_* (xem api/_lib/mysql.ts), JWT_SECRET,
- * FILES_DIR (mặc định C:\mamvan\files trên win32, ./files nơi khác).
- * Không hardcode secret nào ở đây — mọi secret đọc từ env qua lib.
+ * Chạy: `npm run server` (tsx api/server.ts) cho dev local, hoặc Worker
+ * Cloudflare (api/worker.ts — đường deploy chính). DB là D1 qua binding
+ * (xem api/_lib/mysql.ts), file là R2 qua binding (xem
+ * api/_lib/r2files.ts); JWT_SECRET đọc từ env. Không hardcode secret
+ * nào ở đây — mọi secret đọc từ env qua lib.
  */
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
