@@ -16,8 +16,11 @@
     heroVideo.setAttribute('muted','');
     heroVideo.playsInline=true;
     var heroInView=true;
+    // Video chỉ bắt đầu tải/phát SAU khi trang load xong: 700KB video không được
+    // tranh băng thông/CPU với ảnh LCP + font lúc tải trang (poster hiện trước, giống hệt frame đầu).
+    var pageLoaded=(document.readyState==='complete');
     function tryPlay(){
-      if(!heroInView || !heroVideo.paused) return;
+      if(!pageLoaded || !heroInView || !heroVideo.paused) return;
       var p=heroVideo.play();
       if(p && p.catch) p.catch(function(){ /* bị chặn autoplay: thử lại ở tương tác đầu tiên */ armRetry(); });
     }
@@ -28,6 +31,9 @@
       ['pointerdown','touchstart','keydown','scroll'].forEach(function(ev){
         window.addEventListener(ev, kick, {passive:true});
       });
+    }
+    if(!pageLoaded){
+      window.addEventListener('load', function(){ pageLoaded=true; tryPlay(); });
     }
     heroVideo.addEventListener('canplay', tryPlay);
     if('IntersectionObserver' in window){
